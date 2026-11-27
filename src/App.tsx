@@ -1,0 +1,2298 @@
+import React, { useState, useRef, useCallback, useEffect, useMemo } from 'react';
+import {
+  ReactFlow,
+  ReactFlowProvider,
+  useNodesState,
+  useEdgesState,
+  addEdge,
+  reconnectEdge,
+  ConnectionMode,
+  Connection,
+  Edge,
+  Node,
+  Controls,
+  MiniMap,
+  Background,
+  BackgroundVariant,
+  useReactFlow,
+  MarkerType,
+  SelectionMode,
+} from '@xyflow/react';
+import '@xyflow/react/dist/style.css';
+
+import { EquipmentNode } from './components/nodes/EquipmentNode';
+import { AnnotationNode } from './components/nodes/AnnotationNode';
+import { ShapeNode } from './components/nodes/ShapeNode';
+import { ImageNode } from './components/nodes/ImageNode';
+import { TableNode } from './components/nodes/TableNode';
+import { ProcessEdge } from './components/edges/ProcessEdge';
+import { TopBar } from './components/toolbar/TopBar';
+import { EquipmentLibrary } from './components/sidebar/EquipmentLibrary';
+import { PropertiesPanel } from './components/inspector/PropertiesPanel';
+import { EquipmentDesignerModal } from './components/modals/EquipmentDesignerModal';
+import { ChevronLeft, ChevronRight, BoxSelect, AlignCenter, Copy } from 'lucide-react';
+import { TemplatesModal } from './components/modals/TemplatesModal';
+import { PageSettingsModal } from './components/modals/PageSettingsModal';
+import { PortEditorModal } from './components/modals/PortEditorModal';
+import { ProjectLibraryModal } from './components/modals/ProjectLibraryModal';
+import { AuthModal } from './components/auth/AuthModal';
+import { MyProjectsModal } from './components/modals/MyProjectsModal';
+import { SavedFlowsheet } from './services/flowsheetService';
+import { DraggableCommentsDialog } from './components/common/DraggableCommentsDialog';
+import { ContextMenu } from './components/common/ContextMenu';
+import { TitleBlockNode } from './components/nodes/TitleBlockNode';
+import { FLOWSHEET_TEMPLATES, FlowsheetTemplate } from './data/templates';
+import { EQUIPMENT_CATALOG, STREAM_TYPES } from './data/equipmentCatalog';
+import {
+  EquipmentDefinition,
+  EquipmentNodeData,
+  ProcessEdgeData,
+  ShapeType,
+  ShapeNodeData,
+  LineComment,
+  PortDefinition,
+  StreamType,
+} from './types/equipment';
+import {
+  exportToPng,
+  exportToSvg,
+  exportToPdf,
+  exportToPptx,
+  exportToJson,
+  importFromJson,
+  ProjectData,
+} from './utils/exportUtils';
+import { saveCurrentProject, loadCurrentProject, saveProjectToLibrary } from './utils/storageUtils';
+
+const nodeTypes = {
+  equipment: EquipmentNode,
+  annotation: AnnotationNode,
+  shape: ShapeNode,
+  image: ImageNode,
+  table: TableNode,
+  titleblock: TitleBlockNode,
+};
+
+const defaultTitleBlockNode: Node = {
+  id: 'node_title_block_main',
+  type: 'titleblock',
+  position: { x: 2000, y: 560 },
+  data: {
+    plantTitle: 'PLANTA CONCENTRADORA MINERA',
+    companyLogoText: 'METALFLOW',
+    projectName: 'Flowsheet Molienda y Clasificación (SAG-Bolas-Ciclones)',
+    drawingType: 'FLOWSHEET PFD',
+    scale: 'S/E (ESQUEMÁTICO)',
+    drawingNumber: 'DWG-MET-001',
+    revision: 'Rev B',
+    date: '26/11/2026',
+    designedBy: 'Ing. Metalurgista',
+    approvedBy: 'Superintendencia Planta',
+    customFields: [
+      { id: 'f1', label: 'ÁREA', value: '3100 - Molienda' },
+    ],
+    width: 340,
+    height: 180,
+  },
+};
+
+const edgeTypes = {
+  process: ProcessEdge,
+};
+
+function FlowsheetEditor() {
+  const reactFlowWrapper = useRef<HTMLDivElement>(null);
+  const { screenToFlowPosition, fitView, zoomIn, zoomOut } = useReactFlow();
+
+  // Load initial project from storage or default to User Reference Template
+  const initialProject = useMemo(() => {
+    const saved = loadCurrentProject();
+    if (saved && saved.nodes?.length > 0) {
+      // Migrate any old grey fills to crisp white
+      const cleanedNodes = saved.nodes.map((n) => ({
+        ...n,
+        data: {
+          ...(n.data as any),
+          fillColor: (n.data as any)?.fillColor === '#F8FAFC' ? '#FFFFFF' : (n.data as any)?.fillColor || '#FFFFFF',
+        },
+      }));
+      const hasTitleBlock = cleanedNodes.some((n) => n.type === 'titleblock');
+      return {
+        ...saved,
+        nodes: hasTitleBlock ? cleanedNodes : [...cleanedNodes, defaultTitleBlockNode],
+      };
+    }
+    // Default to the reference flowsheet from prompt
+    const refTemplate = FLOWSHEET_TEMPLATES[0];
+    const cleanedNodes = refTemplate.nodes.map((n) => ({
+      ...n,
+      data: {
+        ...(n.data as any),
+        fillColor: '#FFFFFF',
+      },
+    }));
+    return {
+      projectName: 'Flowsheet Molienda y Clasificación (SAG-Bolas-Ciclones)',
+      nodes: [...cleanedNodes, defaultTitleBlockNode],
+      edges: refTemplate.edges,
+    };
+  }, []);
+
+  const [projectName, setProjectName] = useState<string>(initialProject.projectName || 'Flowsheet Planta Concentradora');
+  const [nodes, setNodes, onNodesChange] = useNodesState(initialProject.nodes);
+  const [edges, setEdges, onEdgesChange] = useEdgesState(initialProject.edges);
+
+  // Undo / Redo history
+  const [history, setHistory] = useState<{ nodes: Node[]; edges: Edge[] }[]>([]);
+  const [historyIndex, setHistoryIndex] = useState<number>(-1);
+
+  // Canvas Settings
+  const [showGrid, setShowGrid] = useState<boolean>(true);
+  const [snapToGrid, setSnapToGrid] = useState<boolean>(true);
+  const [isSimulating, setIsSimulating] = useState<boolean>(false);
+  const [lastSavedTime, setLastSavedTime] = useState<string>('Ahora');
+
+  // Active stream type for new connections
+  const [activeStreamType, setActiveStreamType] = useState<StreamType>('slurry');
+
+  // Tool mode: 'pointer' (click & pan) vs 'marquee' (box select multiple nodes & move together)
+  const [selectionMode, setSelectionMode] = useState<'pointer' | 'marquee'>('pointer');
+
+  // Modals & Panels
+  const [isTemplatesOpen, setIsTemplatesOpen] = useState<boolean>(false);
+  const [isLibraryOpen, setIsLibraryOpen] = useState<boolean>(false);
+  const [isPageSettingsOpen, setIsPageSettingsOpen] = useState<boolean>(false);
+  const [isAuthModalOpen, setIsAuthModalOpen] = useState<boolean>(false);
+  const [isMyProjectsModalOpen, setIsMyProjectsModalOpen] = useState<boolean>(false);
+  const [portEditorState, setPortEditorState] = useState<{
+    equipment: EquipmentDefinition | null;
+    targetNodeId?: string | null;
+  }>({ equipment: null, targetNodeId: null });
+  const [saveToast, setSaveToast] = useState<string | null>(null);
+
+  // Independent Draggable Line Comments Dialog State
+  const [activeCommentsEdge, setActiveCommentsEdge] = useState<{
+    edgeId: string;
+    edgeLabel: string;
+    streamColor: string;
+    comments: LineComment[];
+  } | null>(null);
+
+  // Sidebar Collapse states (Full Screen Canvas Mode)
+  const [isLeftCollapsed, setIsLeftCollapsed] = useState<boolean>(false);
+  const [isRightCollapsed, setIsRightCollapsed] = useState<boolean>(false);
+
+  // Left Panel Width state (resizable with drag)
+  const [leftPanelWidth, setLeftPanelWidth] = useState<number>(() => {
+    try {
+      const saved = localStorage.getItem('metalflow-left-width');
+      return saved ? Math.max(220, Math.min(650, parseInt(saved, 10))) : 288;
+    } catch {
+      return 288;
+    }
+  });
+  const [isResizingLeft, setIsResizingLeft] = useState<boolean>(false);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('metalflow-left-width', String(leftPanelWidth));
+    } catch {}
+  }, [leftPanelWidth]);
+
+  const handleLeftResizeMouseDown = useCallback((e: React.MouseEvent) => {
+    e.preventDefault();
+    setIsResizingLeft(true);
+    const startX = e.clientX;
+    const startWidth = leftPanelWidth;
+
+    const onMouseMove = (moveEvent: MouseEvent) => {
+      const delta = moveEvent.clientX - startX;
+      const newWidth = Math.max(220, Math.min(650, startWidth + delta));
+      setLeftPanelWidth(newWidth);
+    };
+
+    const onMouseUp = () => {
+      setIsResizingLeft(false);
+      window.removeEventListener('mousemove', onMouseMove);
+      window.removeEventListener('mouseup', onMouseUp);
+      document.body.style.cursor = '';
+      document.body.style.userSelect = '';
+    };
+
+    document.body.style.cursor = 'col-resize';
+    document.body.style.userSelect = 'none';
+    window.addEventListener('mousemove', onMouseMove);
+    window.addEventListener('mouseup', onMouseUp);
+  }, [leftPanelWidth]);
+
+  // Equipment Paint Designer Modal State
+  const [designerEquipment, setDesignerEquipment] = useState<{
+    isOpen: boolean;
+    equipment?: EquipmentDefinition | null;
+    targetNodeId?: string | null;
+  }>({ isOpen: false });
+
+  // Page layout
+  const [pageSize, setPageSize] = useState<'A4' | 'A3' | 'Letter' | '16:9'>('16:9');
+  const [orientation, setOrientation] = useState<'landscape' | 'portrait'>('landscape');
+  const [showTitleBlock, setShowTitleBlock] = useState<boolean>(true);
+  const [plantTitle, setPlantTitle] = useState<string>('PLANTA CONCENTRADORA MINERA');
+  const [drawingNumber, setDrawingNumber] = useState<string>('DWG-MET-001');
+  const [revision, setRevision] = useState<string>('Rev B');
+
+  // Hydrate custom ports from localStorage on mount
+  useEffect(() => {
+    try {
+      const savedCustomPorts = localStorage.getItem('metalflow-custom-ports');
+      if (savedCustomPorts) {
+        const parsed = JSON.parse(savedCustomPorts);
+        Object.entries(parsed).forEach(([eqId, ports]) => {
+          const eq = EQUIPMENT_CATALOG.find((e) => e.id === eqId);
+          if (eq && Array.isArray(ports)) {
+            eq.ports = ports as PortDefinition[];
+          }
+        });
+
+        // Also update any nodes on canvas matching these custom ports
+        setNodes((nds) =>
+          nds.map((n) => {
+            const eqId = (n.data as any)?.equipmentId;
+            if (eqId && parsed[eqId]) {
+              return {
+                ...n,
+                data: {
+                  ...(n.data as any),
+                  customPorts: parsed[eqId],
+                },
+              };
+            }
+            return n;
+          })
+        );
+      }
+    } catch (e) {
+      console.error('Error hydrating custom ports:', e);
+    }
+  }, [setNodes]);
+
+  // Listen for metalflow:open-comments event dispatched by edges
+  useEffect(() => {
+    const handleOpenComments = (e: any) => {
+      if (e.detail) {
+        setActiveCommentsEdge({
+          edgeId: e.detail.edgeId,
+          edgeLabel: e.detail.edgeLabel || e.detail.label || 'Línea de Proceso',
+          streamColor: e.detail.streamColor || e.detail.color || '#374151',
+          comments: e.detail.comments || [],
+        });
+      }
+    };
+    window.addEventListener('metalflow:open-comments' as any, handleOpenComments);
+    return () => window.removeEventListener('metalflow:open-comments' as any, handleOpenComments);
+  }, []);
+
+  // Listen for metalflow node and edge update events (dragged labels, waypoints, resizing, table edits)
+  useEffect(() => {
+    const handleUpdateLabelPos = (e: any) => {
+      if (e.detail?.edgeId) {
+        setEdges((eds) =>
+          eds.map((edge) => {
+            if (edge.id === e.detail.edgeId) {
+              return {
+                ...edge,
+                data: {
+                  ...(edge.data as any),
+                  labelOffsetX: e.detail.labelOffsetX,
+                  labelOffsetY: e.detail.labelOffsetY,
+                },
+              };
+            }
+            return edge;
+          })
+        );
+      }
+    };
+
+    const handleUpdateEdgeData = (e: any) => {
+      const { edgeId, data } = e.detail || {};
+      if (edgeId && data) {
+        setEdges((eds) =>
+          eds.map((edge) => {
+            if (edge.id === edgeId) {
+              return {
+                ...edge,
+                data: {
+                  ...(edge.data as any),
+                  ...data,
+                },
+              };
+            }
+            return edge;
+          })
+        );
+      }
+    };
+
+    const handleUpdateNodeData = (e: any) => {
+      const { id, nodeId, data } = e.detail || {};
+      const targetId = id || nodeId;
+      if (targetId && data) {
+        setNodes((nds) =>
+          nds.map((node) => {
+            if (node.id === targetId) {
+              return {
+                ...node,
+                data: {
+                  ...(node.data as any),
+                  ...data,
+                },
+              };
+            }
+            return node;
+          })
+        );
+      }
+    };
+
+    window.addEventListener('metalflow:update-edge-label-pos' as any, handleUpdateLabelPos);
+    window.addEventListener('metalflow:update-edge-data' as any, handleUpdateEdgeData);
+    window.addEventListener('metalflow:update-node-data' as any, handleUpdateNodeData);
+
+    return () => {
+      window.removeEventListener('metalflow:update-edge-label-pos' as any, handleUpdateLabelPos);
+      window.removeEventListener('metalflow:update-edge-data' as any, handleUpdateEdgeData);
+      window.removeEventListener('metalflow:update-node-data' as any, handleUpdateNodeData);
+    };
+  }, [setEdges, setNodes]);
+
+  // Clipboard
+  const [clipboard, setClipboard] = useState<{ nodes: Node[]; edges: Edge[] } | null>(null);
+
+  // Context Menu
+  const [contextMenu, setContextMenu] = useState<{
+    x: number;
+    y: number;
+    targetType: 'canvas' | 'node' | 'edge';
+    targetId?: string;
+  } | null>(null);
+
+  // Save state snapshot for undo/redo
+  const takeSnapshot = useCallback(() => {
+    setHistory((prev) => {
+      const upToCurrent = prev.slice(0, historyIndex + 1);
+      return [...upToCurrent, { nodes: JSON.parse(JSON.stringify(nodes)), edges: JSON.parse(JSON.stringify(edges)) }];
+    });
+    setHistoryIndex((prev) => prev + 1);
+  }, [nodes, edges, historyIndex]);
+
+  // Load Cloud Project handler
+  const handleLoadCloudProject = useCallback(
+    (project: SavedFlowsheet) => {
+      takeSnapshot();
+      setProjectName(project.name || 'Flowsheet');
+      setNodes(project.nodes || []);
+      setEdges(project.edges || []);
+      setTimeout(() => fitView({ padding: 0.15, duration: 400 }), 50);
+      setSaveToast(`Flowsheet "${project.name}" cargado desde la nube`);
+      setTimeout(() => setSaveToast(null), 3000);
+    },
+    [takeSnapshot, setNodes, setEdges, fitView]
+  );
+
+  // Autosave to localStorage
+  useEffect(() => {
+    const timeout = setTimeout(() => {
+      const projectData: ProjectData = {
+        version: '1.0.0',
+        projectName,
+        updatedAt: new Date().toISOString(),
+        nodes,
+        edges,
+        pageSettings: { pageSize, orientation },
+      };
+      saveCurrentProject(projectData);
+      setLastSavedTime(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
+    }, 1500);
+
+    return () => clearTimeout(timeout);
+  }, [nodes, edges, projectName, pageSize, orientation]);
+
+  // Prevent browser window zoom on Ctrl + Wheel / Cmd + Wheel across the app
+  useEffect(() => {
+    const handleGlobalWheel = (e: WheelEvent) => {
+      if (e.ctrlKey || e.metaKey) {
+        e.preventDefault();
+      }
+    };
+    window.addEventListener('wheel', handleGlobalWheel, { passive: false });
+    return () => window.removeEventListener('wheel', handleGlobalWheel);
+  }, []);
+
+  // Selected elements
+  const selectedNodes = useMemo(() => nodes.filter((n) => n.selected), [nodes]);
+  const selectedEdges = useMemo(() => edges.filter((e) => e.selected), [edges]);
+
+  // Connections handler with smart process styling
+  const onConnect = useCallback(
+    (params: Connection) => {
+      takeSnapshot();
+      const streamCfg = STREAM_TYPES[activeStreamType] || STREAM_TYPES.slurry;
+
+      const newEdge: Edge = {
+        id: `e_${params.source}_${params.target}_${Date.now()}`,
+        source: params.source,
+        target: params.target,
+        sourceHandle: params.sourceHandle,
+        targetHandle: params.targetHandle,
+        type: 'process',
+        markerEnd: {
+          type: MarkerType.ArrowClosed,
+          width: 14,
+          height: 14,
+          color: streamCfg.color,
+        },
+        data: {
+          streamType: activeStreamType,
+          color: streamCfg.color,
+          strokeWidth: streamCfg.strokeWidth,
+          dashStyle: streamCfg.dashPattern === 'dash' ? 'dashed' : 'solid',
+          animated: isSimulating,
+          comments: [],
+        },
+      };
+
+      setEdges((eds) => {
+        // If an identical edge already connects these two exact handles, replace or keep
+        const exists = eds.some(
+          (e) =>
+            e.source === newEdge.source &&
+            e.target === newEdge.target &&
+            e.sourceHandle === newEdge.sourceHandle &&
+            e.targetHandle === newEdge.targetHandle
+        );
+        if (exists) {
+          return eds.map((e) =>
+            e.source === newEdge.source &&
+            e.target === newEdge.target &&
+            e.sourceHandle === newEdge.sourceHandle &&
+            e.targetHandle === newEdge.targetHandle
+              ? { ...newEdge, id: e.id }
+              : e
+          );
+        }
+        return [...eds, newEdge];
+      });
+    },
+    [setEdges, isSimulating, takeSnapshot, activeStreamType]
+  );
+
+  // Smart fallback: If connection was released over a node but didn't hit a handle precisely,
+  // automatically find the best nozzle and connect!
+  const onConnectEnd = useCallback(
+    (event: MouseEvent | TouchEvent, connectionState: any) => {
+      if (connectionState?.isValid) return;
+
+      const fromNode = connectionState?.fromNode;
+      const fromHandle = connectionState?.fromHandle;
+      if (!fromNode || !fromHandle) return;
+
+      const clientX = 'clientX' in event ? event.clientX : event.touches?.[0]?.clientX;
+      const clientY = 'clientY' in event ? event.clientY : event.touches?.[0]?.clientY;
+      if (clientX === undefined || clientY === undefined) return;
+
+      const el = document.elementFromPoint(clientX, clientY);
+      if (!el) return;
+
+      const nodeEl = el.closest('.react-flow__node');
+      if (!nodeEl) return;
+
+      const targetNodeId = nodeEl.getAttribute('data-id');
+      if (!targetNodeId || targetNodeId === fromNode.id) return;
+
+      const targetNode = nodes.find((n) => n.id === targetNodeId);
+      if (!targetNode) return;
+
+      let targetHandleId: string | null = null;
+
+      if (targetNode.type === 'equipment') {
+        const eqData = targetNode.data as unknown as EquipmentNodeData;
+        const eqDef = EQUIPMENT_CATALOG.find((e) => e.id === eqData.equipmentId);
+        const ports = eqData.customPorts || eqDef?.ports || [];
+
+        if (ports.length > 0) {
+          const nodeRect = nodeEl.getBoundingClientRect();
+          const dropXPercent = ((clientX - nodeRect.left) / nodeRect.width) * 100;
+          const dropYPercent = ((clientY - nodeRect.top) / nodeRect.height) * 100;
+
+          let closestPort = ports[0];
+          let minDist = Infinity;
+          ports.forEach((p) => {
+            const dx = p.xPercent - dropXPercent;
+            const dy = p.yPercent - dropYPercent;
+            const dist = Math.sqrt(dx * dx + dy * dy);
+            // Bias towards inlet / feed nozzles
+            const bias =
+              p.type === 'target' ||
+              p.name.toLowerCase().includes('feed') ||
+              p.name.toLowerCase().includes('alim')
+                ? -15
+                : 0;
+            if (dist + bias < minDist) {
+              minDist = dist + bias;
+              closestPort = p;
+            }
+          });
+
+          if (closestPort) {
+            targetHandleId =
+              closestPort.id.endsWith('-target') || closestPort.id.endsWith('-source')
+                ? closestPort.id
+                : closestPort.type === 'source'
+                ? `${closestPort.id}-source`
+                : `${closestPort.id}-target`;
+          }
+        }
+      } else if (targetNode.type === 'shape' || targetNode.type === 'image') {
+        targetHandleId = 'top';
+      }
+
+      onConnect({
+        source: fromNode.id,
+        sourceHandle: fromHandle.id,
+        target: targetNode.id,
+        targetHandle: targetHandleId,
+      });
+    },
+    [nodes, onConnect]
+  );
+
+  // Reconnect existing edge endpoints by dragging directly on canvas
+  const onReconnect = useCallback(
+    (oldEdge: Edge, newConnection: Connection) => {
+      takeSnapshot();
+      setEdges((els) => reconnectEdge(oldEdge, newConnection, els));
+    },
+    [setEdges, takeSnapshot]
+  );
+
+  // Helper to initialize shape dimensions and defaults
+  const getInitialShapeData = (shapeType: ShapeType) => {
+    const isPill = shapeType === 'pill';
+
+    let width = 120;
+    let height = 80;
+    let strokeColor = '#334155';
+    let fillColor = '#FFFFFF';
+    let strokeWidth = 2;
+    let textColor = '#1E293B';
+    let fontSize = 12;
+    let label = '';
+    let bold = false;
+
+    if (shapeType === 'text') {
+      width = 180;
+      height = 40;
+      fillColor = 'transparent';
+      strokeColor = 'transparent';
+      strokeWidth = 0;
+      textColor = '#1E40AF';
+      fontSize = 14;
+      bold = true;
+      label = 'Texto';
+    } else if (shapeType === 'curly_bracket_left' || shapeType === 'curly_bracket_right') {
+      width = 45;
+      height = 160;
+      fillColor = 'transparent';
+      strokeColor = '#DC2626';
+      strokeWidth = 3;
+      label = '';
+      textColor = '#DC2626';
+      bold = true;
+    } else if (shapeType === 'curly_bracket_top' || shapeType === 'curly_bracket_bottom') {
+      width = 200;
+      height = 45;
+      fillColor = 'transparent';
+      strokeColor = '#DC2626';
+      strokeWidth = 3;
+      label = '';
+      textColor = '#DC2626';
+      bold = true;
+    } else if (shapeType === 'bracket_left' || shapeType === 'bracket_right') {
+      width = 40;
+      height = 150;
+      fillColor = 'transparent';
+      strokeColor = '#334155';
+      strokeWidth = 3;
+    } else if (shapeType === 'parenthesis_left' || shapeType === 'parenthesis_right') {
+      width = 40;
+      height = 150;
+      fillColor = 'transparent';
+      strokeColor = '#334155';
+      strokeWidth = 3;
+    } else if (isPill) {
+      width = 160;
+      height = 38;
+      fillColor = '#2563EB';
+      strokeColor = '#1D4ED8';
+      strokeWidth = 1.5;
+      textColor = '#FFFFFF';
+      bold = true;
+      label = 'Disposición Directa';
+    } else if (shapeType === 'rounded_rectangle') {
+      width = 160;
+      height = 80;
+      fillColor = '#FFFFFF';
+      strokeColor = '#334155';
+      label = 'Proceso Minero';
+    } else if (shapeType === 'rectangle') {
+      width = 160;
+      height = 100;
+      fillColor = '#FFFFFF';
+      strokeColor = '#334155';
+      label = 'Área de Proceso';
+    } else if (shapeType === 'circle') {
+      width = 80;
+      height = 80;
+      label = 'PI-01';
+    } else if (shapeType === 'triangle') {
+      width = 90;
+      height = 80;
+      label = 'Stockpile';
+    } else if (shapeType === 'diamond') {
+      width = 90;
+      height = 80;
+      label = 'Criterio';
+    } else if (shapeType === 'check') {
+      width = 120;
+      height = 50;
+      fillColor = '#ECFDF5';
+      strokeColor = '#059669';
+      label = 'Aprobado';
+    } else if (shapeType === 'star') {
+      width = 80;
+      height = 80;
+      fillColor = '#FEF08A';
+      strokeColor = '#CA8A04';
+      label = 'Crítico';
+    } else if (shapeType === 'arrow_right') {
+      width = 90;
+      height = 40;
+      fillColor = '#E2E8F0';
+      strokeColor = '#1E293B';
+      label = 'Flujo';
+    } else if (shapeType === 'callout') {
+      width = 140;
+      height = 80;
+      fillColor = '#FEF3C7';
+      strokeColor = '#D97706';
+      label = 'Nota';
+    } else if (
+      shapeType === 'sticky_note' ||
+      shapeType === 'sticky_note_blue' ||
+      shapeType === 'sticky_note_green' ||
+      shapeType === 'sticky_note_pink'
+    ) {
+      width = 140;
+      height = 140;
+      bold = false;
+      fontSize = 13;
+      if (shapeType === 'sticky_note_blue') {
+        fillColor = '#BAE6FD';
+        strokeColor = '#0284C7';
+        textColor = '#0369A1';
+        label = 'Nota / Idea';
+      } else if (shapeType === 'sticky_note_green') {
+        fillColor = '#BBF7D0';
+        strokeColor = '#16A34A';
+        textColor = '#15803D';
+        label = 'Nota / Idea';
+      } else if (shapeType === 'sticky_note_pink') {
+        fillColor = '#FBCFE8';
+        strokeColor = '#DB2777';
+        textColor = '#BE185D';
+        label = 'Nota / Idea';
+      } else {
+        fillColor = '#FEF08A';
+        strokeColor = '#CA8A04';
+        textColor = '#854D0E';
+        label = 'Nota / Idea';
+      }
+    } else if (shapeType === 'lightning') {
+      width = 60;
+      height = 90;
+      fillColor = '#FACC15';
+      strokeColor = '#CA8A04';
+      label = '';
+    } else if (shapeType === 'flow_decision') {
+      width = 110;
+      height = 80;
+      fillColor = '#FFFFFF';
+      strokeColor = '#334155';
+      label = 'Decisión';
+    } else if (shapeType === 'flow_document') {
+      width = 130;
+      height = 80;
+      fillColor = '#FFFFFF';
+      strokeColor = '#334155';
+      label = 'Documento';
+    } else if (shapeType === 'flow_database') {
+      width = 90;
+      height = 100;
+      fillColor = '#FFFFFF';
+      strokeColor = '#334155';
+      label = 'Base de Datos';
+    } else if (shapeType === 'flow_predefined') {
+      width = 140;
+      height = 70;
+      fillColor = '#FFFFFF';
+      strokeColor = '#334155';
+      label = 'Subproceso';
+    } else if (shapeType === 'flow_data') {
+      width = 130;
+      height = 70;
+      fillColor = '#FFFFFF';
+      strokeColor = '#334155';
+      label = 'Datos E/S';
+    } else if (shapeType === 'flow_delay') {
+      width = 110;
+      height = 70;
+      fillColor = '#FFFFFF';
+      strokeColor = '#334155';
+      label = 'Retardo';
+    } else if (shapeType === 'flow_manual_input') {
+      width = 130;
+      height = 70;
+      fillColor = '#FFFFFF';
+      strokeColor = '#334155';
+      label = 'Entrada Manual';
+    } else if (shapeType === 'flow_connector') {
+      width = 50;
+      height = 50;
+      fillColor = '#FFFFFF';
+      strokeColor = '#334155';
+      label = 'A';
+    } else if (shapeType === 'flow_sum') {
+      width = 50;
+      height = 50;
+      fillColor = '#FFFFFF';
+      strokeColor = '#334155';
+      label = '';
+    } else if (shapeType === 'flow_or') {
+      width = 50;
+      height = 50;
+      fillColor = '#FFFFFF';
+      strokeColor = '#334155';
+      label = '';
+    } else if (shapeType === 'flow_offpage') {
+      width = 80;
+      height = 80;
+      fillColor = '#FFFFFF';
+      strokeColor = '#334155';
+      label = 'Pág 2';
+    } else if (shapeType === 'flow_display') {
+      width = 130;
+      height = 70;
+      fillColor = '#FFFFFF';
+      strokeColor = '#334155';
+      label = 'Pantalla';
+    } else if (shapeType === 'flow_internal_storage') {
+      width = 130;
+      height = 70;
+      fillColor = '#FFFFFF';
+      strokeColor = '#334155';
+      label = 'Memoria';
+    } else if (shapeType === 'cloud') {
+      width = 150;
+      height = 90;
+      fillColor = '#F0F9FF';
+      strokeColor = '#0284C7';
+      textColor = '#0369A1';
+      label = 'Revisión / Idea';
+    } else if (shapeType === 'pentagon') {
+      width = 90;
+      height = 90;
+      fillColor = '#FFFFFF';
+      strokeColor = '#334155';
+      label = 'Pentágono';
+    } else if (shapeType === 'hexagon') {
+      width = 100;
+      height = 86;
+      fillColor = '#FFFFFF';
+      strokeColor = '#334155';
+      label = 'Hexágono';
+    } else if (shapeType === 'octagon') {
+      width = 90;
+      height = 90;
+      fillColor = '#FFFFFF';
+      strokeColor = '#334155';
+      label = 'Alto';
+    } else if (shapeType === 'cross') {
+      width = 90;
+      height = 90;
+      fillColor = '#FEF2F2';
+      strokeColor = '#DC2626';
+      textColor = '#991B1B';
+      label = '';
+    } else if (shapeType === 'arrow_block_right' || shapeType === 'arrow_block_left') {
+      width = 110;
+      height = 50;
+      fillColor = '#E2E8F0';
+      strokeColor = '#1E293B';
+      label = '';
+    } else if (shapeType === 'arrow_block_up' || shapeType === 'arrow_block_down') {
+      width = 50;
+      height = 110;
+      fillColor = '#E2E8F0';
+      strokeColor = '#1E293B';
+      label = '';
+    } else if (shapeType === 'arrow_block_double_h') {
+      width = 110;
+      height = 50;
+      fillColor = '#E2E8F0';
+      strokeColor = '#1E293B';
+      label = '';
+    } else if (shapeType === 'arrow_block_double_v') {
+      width = 50;
+      height = 110;
+      fillColor = '#E2E8F0';
+      strokeColor = '#1E293B';
+      label = '';
+    } else if (shapeType === 'chevron') {
+      width = 110;
+      height = 50;
+      fillColor = '#E2E8F0';
+      strokeColor = '#1E293B';
+      label = 'Etapa';
+    }
+
+    return {
+      shapeType,
+      label,
+      text: label,
+      fillColor,
+      strokeColor,
+      strokeWidth,
+      strokeStyle: 'solid' as const,
+      textColor,
+      fontSize,
+      bold,
+      textAlign: 'center' as const,
+      width,
+      height,
+    };
+  };
+
+  // Drag and drop from library
+  const onDragOver = useCallback((event: React.DragEvent) => {
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'move';
+  }, []);
+
+  const onDrop = useCallback(
+    (event: React.DragEvent) => {
+      event.preventDefault();
+      const position = screenToFlowPosition({
+        x: event.clientX,
+        y: event.clientY,
+      });
+
+      // 1. Equipment drop
+      const equipmentId = event.dataTransfer.getData('application/metalflow-equipment');
+      if (equipmentId) {
+        const equipmentDef = EQUIPMENT_CATALOG.find((eq) => eq.id === equipmentId);
+        if (!equipmentDef) return;
+
+        takeSnapshot();
+
+        const nodeCount = nodes.filter((n) => (n.data as any)?.equipmentId === equipmentId).length + 1;
+        const tag = `${equipmentDef.tagPrefix}-${nodeCount.toString().padStart(2, '0')}`;
+
+        const newNode: Node = {
+          id: `${equipmentDef.id}_${Date.now()}`,
+          type: 'equipment',
+          position,
+          data: {
+            equipmentId: equipmentDef.id,
+            tag,
+            name: equipmentDef.name,
+            category: equipmentDef.category,
+            description: equipmentDef.description,
+            fillColor: '#FFFFFF',
+            strokeColor: '#1E293B',
+            strokeWidth: 2,
+            rotation: 0,
+            labelPosition: 'top',
+            labelColor: '#1E40AF',
+            labelFontSize: 12,
+            labelBold: true,
+            specs: { ...(equipmentDef.defaultSpecs || {}) },
+          },
+        };
+
+        setNodes((nds) => nds.concat(newNode));
+        return;
+      }
+
+      // 2. Shape drop
+      const shapeType = event.dataTransfer.getData('application/metalflow-shape') as ShapeType;
+      if (shapeType) {
+        takeSnapshot();
+        const shapeDefaults = getInitialShapeData(shapeType);
+
+        const newShapeNode: Node = {
+          id: `shape_${Date.now()}`,
+          type: 'shape',
+          position,
+          data: {
+            ...shapeDefaults,
+          },
+        };
+
+        setNodes((nds) => nds.concat(newShapeNode));
+        return;
+      }
+
+      // 3. Process Stream drop (sets active stream and places stream tag)
+      const streamDataRaw = event.dataTransfer.getData('application/metalflow-stream');
+      if (streamDataRaw) {
+        try {
+          const { streamType, dashStyle } = JSON.parse(streamDataRaw);
+          if (streamType && STREAM_TYPES[streamType as StreamType]) {
+            setActiveStreamType(streamType as StreamType);
+            takeSnapshot();
+            const cfg = STREAM_TYPES[streamType as StreamType];
+            const streamAnnotation: Node = {
+              id: `stream_tag_${Date.now()}`,
+              type: 'annotation',
+              position,
+              data: {
+                title: `Línea: ${cfg.label}`,
+                fontSize: 12,
+                color: cfg.color,
+                backgroundColor: '#FFFFFF',
+                borderColor: cfg.color,
+                borderWidth: 1.5,
+                borderStyle: dashStyle === 'dashed' ? 'dashed' : 'solid',
+                isHeader: false,
+              },
+            };
+            setNodes((nds) => nds.concat(streamAnnotation));
+            return;
+          }
+        } catch (e) {
+          console.error(e);
+        }
+      }
+
+      // 4. Image drop from sidebar library
+      const imageRaw = event.dataTransfer.getData('application/metalflow-image');
+      if (imageRaw) {
+        try {
+          const imgData = JSON.parse(imageRaw);
+          takeSnapshot();
+          const newImageNode: Node = {
+            id: `image_${Date.now()}`,
+            type: 'image',
+            position,
+            data: {
+              src: imgData.src,
+              name: imgData.name || 'Imagen',
+              caption: imgData.name || '',
+              width: 240,
+              height: 160,
+              opacity: 1,
+              fit: 'contain',
+              borderRadius: 4,
+            },
+          };
+          setNodes((nds) => nds.concat(newImageNode));
+          return;
+        } catch (e) {
+          console.error(e);
+        }
+      }
+
+      // 5. Direct file drop from OS (user drags an image file from desktop / explorer directly onto the canvas)
+      if (event.dataTransfer.files && event.dataTransfer.files.length > 0) {
+        const file = event.dataTransfer.files[0];
+        if (file.type.startsWith('image/')) {
+          takeSnapshot();
+          const reader = new FileReader();
+          reader.onload = (re) => {
+            const src = re.target?.result as string;
+            if (src) {
+              const newImageNode: Node = {
+                id: `image_${Date.now()}`,
+                type: 'image',
+                position,
+                data: {
+                  src,
+                  name: file.name,
+                  caption: file.name.replace(/\.[^/.]+$/, ''),
+                  width: 260,
+                  height: 180,
+                  opacity: 1,
+                  fit: 'contain',
+                  borderRadius: 4,
+                },
+              };
+              setNodes((nds) => nds.concat(newImageNode));
+            }
+          };
+          reader.readAsDataURL(file);
+          return;
+        }
+      }
+      // 6. Cajetín / Table drop from library
+      const tableRaw = event.dataTransfer.getData('application/metalflow-table');
+      if (tableRaw) {
+        try {
+          const tablePreset = JSON.parse(tableRaw);
+          takeSnapshot();
+          const newTableNode: Node = {
+            id: `table_${Date.now()}`,
+            type: 'table',
+            position,
+            data: {
+              title: tablePreset.title || 'Cajetín Metalúrgico',
+              rows: tablePreset.rows || 3,
+              cols: tablePreset.cols || 2,
+              data: tablePreset.data || {
+                A1: 'Flujo Pulpa',
+                B1: '1200',
+                A2: 'Flujo Agua',
+                B2: '400',
+                A3: 'Relación L/S',
+                B3: '=B2/B1',
+              },
+              width: Math.max(120, (tablePreset.cols || 2) * 65),
+              height: 22 + (tablePreset.rows || 3) * 20,
+            },
+          };
+          setNodes((nds) => nds.concat(newTableNode));
+          return;
+        } catch (e) {
+          console.error(e);
+        }
+      }
+
+      // 7. Title Block drop from library
+      const titleblockRaw = event.dataTransfer.getData('application/metalflow-titleblock');
+      if (titleblockRaw) {
+        takeSnapshot();
+        const newTitleBlockNode: Node = {
+          id: `titleblock_${Date.now()}`,
+          type: 'titleblock',
+          position,
+          data: {
+            plantTitle: 'PLANTA CONCENTRADORA MINERA',
+            companyLogoText: 'METALFLOW',
+            projectName: projectName || 'Flowsheet de Operación',
+            drawingType: 'FLOWSHEET PFD',
+            scale: 'S/E (ESQUEMÁTICO)',
+            drawingNumber: 'DWG-MET-001',
+            revision: 'Rev B',
+            date: new Date().toLocaleDateString(),
+            designedBy: 'Ing. Metalurgista',
+            approvedBy: 'Superintendencia Planta',
+            customFields: [],
+            width: 340,
+            height: 180,
+          },
+        };
+        setNodes((nds) => nds.concat(newTitleBlockNode));
+        return;
+      }
+    },
+    [screenToFlowPosition, nodes, setNodes, takeSnapshot, projectName]
+  );
+
+  // Add Title Block directly by click
+  const handleAddTitleBlock = () => {
+    takeSnapshot();
+    const newTitleBlockNode: Node = {
+      id: `titleblock_${Date.now()}`,
+      type: 'titleblock',
+      position: { x: 800, y: 500 },
+      data: {
+        plantTitle: 'PLANTA CONCENTRADORA MINERA',
+        companyLogoText: 'METALFLOW',
+        projectName: projectName || 'Flowsheet de Operación',
+        drawingType: 'FLOWSHEET PFD',
+        scale: 'S/E (ESQUEMÁTICO)',
+        drawingNumber: 'DWG-MET-001',
+        revision: 'Rev B',
+        date: new Date().toLocaleDateString(),
+        designedBy: 'Ing. Metalurgista',
+        approvedBy: 'Superintendencia Planta',
+        customFields: [],
+        width: 340,
+        height: 180,
+      },
+    };
+    setNodes((nds) => nds.concat(newTitleBlockNode));
+  };
+
+  // Add Cajetín / Table directly by click
+  const handleAddTable = (preset: { rows: number; cols: number; title: string; data?: Record<string, string> }) => {
+    takeSnapshot();
+    const newTableNode: Node = {
+      id: `table_${Date.now()}`,
+      type: 'table',
+      position: { x: 450 + Math.random() * 80, y: 250 + Math.random() * 80 },
+      data: {
+        title: preset.title || 'Cajetín Metalúrgico',
+        rows: preset.rows || 3,
+        cols: preset.cols || 2,
+        data: preset.data || {
+          A1: 'Flujo Pulpa',
+          B1: '1200',
+          A2: 'Flujo Agua',
+          B2: '400',
+          A3: 'Relación L/S',
+          B3: '=B2/B1',
+        },
+        width: Math.max(120, (preset.cols || 2) * 65),
+        height: 22 + (preset.rows || 3) * 20,
+      },
+    };
+    setNodes((nds) => nds.concat(newTableNode));
+  };
+
+  // Add Image directly by click / upload
+  const handleAddImage = (src: string, name?: string) => {
+    takeSnapshot();
+    const newImageNode: Node = {
+      id: `image_${Date.now()}`,
+      type: 'image',
+      position: { x: 450 + Math.random() * 80, y: 250 + Math.random() * 80 },
+      data: {
+        src,
+        name: name || 'Imagen',
+        caption: name || '',
+        width: 240,
+        height: 160,
+        opacity: 1,
+        fit: 'contain',
+        borderRadius: 4,
+      },
+    };
+    setNodes((nds) => nds.concat(newImageNode));
+  };
+
+  // Add equipment directly by click
+  const handleAddEquipment = (eq: EquipmentDefinition) => {
+    takeSnapshot();
+    const nodeCount = nodes.filter((n) => (n.data as any)?.equipmentId === eq.id).length + 1;
+    const tag = `${eq.tagPrefix}-${nodeCount.toString().padStart(2, '0')}`;
+
+    const newNode: Node = {
+      id: `${eq.id}_${Date.now()}`,
+      type: 'equipment',
+      position: { x: 450 + Math.random() * 100, y: 250 + Math.random() * 100 },
+      data: {
+        equipmentId: eq.id,
+        tag,
+        name: eq.name,
+        category: eq.category,
+        description: eq.description,
+        fillColor: '#FFFFFF',
+        strokeColor: '#1E293B',
+        strokeWidth: 2,
+        rotation: 0,
+        labelPosition: 'top',
+        labelColor: '#1E40AF',
+        labelFontSize: 12,
+        labelBold: true,
+        specs: { ...(eq.defaultSpecs || {}) },
+      },
+    };
+
+    setNodes((nds) => nds.concat(newNode));
+  };
+
+  // Add Shape directly by click (placed centered in visible viewport)
+  const handleAddShape = (shapeType: ShapeType) => {
+    takeSnapshot();
+    const shapeDefaults = getInitialShapeData(shapeType);
+
+    let posX = 450;
+    let posY = 250;
+    if (reactFlowWrapper.current) {
+      const rect = reactFlowWrapper.current.getBoundingClientRect();
+      const centerScreen = {
+        x: rect.left + rect.width / 2,
+        y: rect.top + rect.height / 2,
+      };
+      const flowPos = screenToFlowPosition(centerScreen);
+      posX = Math.round(flowPos.x - (shapeDefaults.width || 120) / 2);
+      posY = Math.round(flowPos.y - (shapeDefaults.height || 80) / 2);
+    }
+
+    const newShapeNode: Node = {
+      id: `shape_${Date.now()}`,
+      type: 'shape',
+      position: { x: posX, y: posY },
+      selected: true,
+      data: {
+        ...shapeDefaults,
+      },
+    };
+
+    setNodes((nds) => [...nds.map((n) => ({ ...n, selected: false })), newShapeNode]);
+    setEdges((eds) => eds.map((e) => ({ ...e, selected: false })));
+  };
+
+  // Save customized ports for equipment
+  const handleSaveCustomPorts = (equipmentId: string, updatedPorts: PortDefinition[]) => {
+    takeSnapshot();
+    // Update in memory catalog
+    const eq = EQUIPMENT_CATALOG.find((e) => e.id === equipmentId);
+    if (eq) {
+      eq.ports = updatedPorts;
+    }
+
+    // Update existing nodes of this equipment on canvas AND specific targetNodeId
+    const targetId = portEditorState.targetNodeId;
+    setNodes((nds) =>
+      nds.map((n) => {
+        if ((targetId && n.id === targetId) || (n.data as any)?.equipmentId === equipmentId) {
+          return {
+            ...n,
+            data: {
+              ...(n.data as any),
+              customPorts: updatedPorts,
+            },
+          };
+        }
+        return n;
+      })
+    );
+
+    // Save to localStorage
+    try {
+      const stored = JSON.parse(localStorage.getItem('metalflow-custom-ports') || '{}');
+      stored[equipmentId] = updatedPorts;
+      localStorage.setItem('metalflow-custom-ports', JSON.stringify(stored));
+    } catch (e) {
+      console.error('Error saving custom ports:', e);
+    }
+
+    setPortEditorState({ equipment: null, targetNodeId: null });
+  };
+
+  // Comments handlers on lines
+  const handleAddCommentToEdge = (edgeId: string, comment: LineComment) => {
+    takeSnapshot();
+    setEdges((eds) =>
+      eds.map((e) => {
+        if (e.id === edgeId) {
+          const currentData = (e.data as unknown as ProcessEdgeData) || {};
+          const existing = currentData.comments || [];
+          const updatedComments = [...existing, comment];
+          if (activeCommentsEdge && activeCommentsEdge.edgeId === edgeId) {
+            setActiveCommentsEdge((prev) => (prev ? { ...prev, comments: updatedComments } : null));
+          }
+          return {
+            ...e,
+            data: {
+              ...currentData,
+              comments: updatedComments,
+            },
+          };
+        }
+        return e;
+      })
+    );
+  };
+
+  const handleDeleteCommentFromEdge = (edgeId: string, commentId: string) => {
+    takeSnapshot();
+    setEdges((eds) =>
+      eds.map((e) => {
+        if (e.id === edgeId) {
+          const currentData = (e.data as unknown as ProcessEdgeData) || {};
+          const existing = currentData.comments || [];
+          const updatedComments = existing.filter((c) => c.id !== commentId);
+          if (activeCommentsEdge && activeCommentsEdge.edgeId === edgeId) {
+            setActiveCommentsEdge((prev) => (prev ? { ...prev, comments: updatedComments } : null));
+          }
+          return {
+            ...e,
+            data: {
+              ...currentData,
+              comments: updatedComments,
+            },
+          };
+        }
+        return e;
+      })
+    );
+  };
+
+  // Add independent text annotation node directly in viewport center
+  const handleAddTextNode = () => {
+    handleAddShape('text');
+    setSaveToast('¡Cuadro de texto agregado!');
+    setTimeout(() => setSaveToast(null), 2500);
+  };
+
+  // Update node data helper
+  const handleUpdateNodeData = (nodeId: string, newData: Partial<EquipmentNodeData>) => {
+    setNodes((nds) =>
+      nds.map((n) => {
+        if (n.id === nodeId) {
+          return {
+            ...n,
+            data: {
+              ...(n.data as any),
+              ...newData,
+            },
+          };
+        }
+        return n;
+      })
+    );
+  };
+
+  // Update edge data helper
+  const handleUpdateEdgeData = (edgeId: string, newData: any) => {
+    setEdges((eds) =>
+      eds.map((e) => {
+        if (e.id === edgeId) {
+          const currentData = (e.data as unknown as ProcessEdgeData) || {};
+          const { targetHandle, sourceHandle, target, source, ...restData } = newData;
+          const merged = { ...currentData, ...restData };
+          return {
+            ...e,
+            targetHandle: targetHandle !== undefined ? targetHandle : e.targetHandle,
+            sourceHandle: sourceHandle !== undefined ? sourceHandle : e.sourceHandle,
+            target: target !== undefined ? target : e.target,
+            source: source !== undefined ? source : e.source,
+            markerEnd: {
+              type: MarkerType.ArrowClosed,
+              width: 14,
+              height: 14,
+              color: merged.color || '#374151',
+            },
+            data: merged,
+          };
+        }
+        return e;
+      })
+    );
+  };
+
+  // Duplicate selected elements
+  const handleDuplicateSelected = useCallback(() => {
+    takeSnapshot();
+    const newNodes: Node[] = [];
+    const idMap: Record<string, string> = {};
+
+    selectedNodes.forEach((node) => {
+      const newId = `${node.id}_copy_${Date.now()}`;
+      idMap[node.id] = newId;
+      newNodes.push({
+        ...JSON.parse(JSON.stringify(node)),
+        id: newId,
+        position: {
+          x: node.position.x + 40,
+          y: node.position.y + 40,
+        },
+        selected: true,
+      });
+    });
+
+    const newEdges: Edge[] = [];
+    selectedEdges.forEach((edge) => {
+      const newSource = idMap[edge.source] || edge.source;
+      const newTarget = idMap[edge.target] || edge.target;
+      newEdges.push({
+        ...JSON.parse(JSON.stringify(edge)),
+        id: `e_copy_${Date.now()}_${Math.random()}`,
+        source: newSource,
+        target: newTarget,
+        selected: true,
+      });
+    });
+
+    // Deselect old
+    setNodes((nds) => [...nds.map((n) => ({ ...n, selected: false })), ...newNodes]);
+    setEdges((eds) => [...eds.map((e) => ({ ...e, selected: false })), ...newEdges]);
+  }, [selectedNodes, selectedEdges, setNodes, setEdges, takeSnapshot]);
+
+  // Delete selected elements
+  const handleDeleteSelected = useCallback(() => {
+    takeSnapshot();
+    const selectedNodeIds = new Set(selectedNodes.map((n) => n.id));
+    const selectedEdgeIds = new Set(selectedEdges.map((e) => e.id));
+
+    setNodes((nds) => nds.filter((n) => !selectedNodeIds.has(n.id)));
+    setEdges((eds) =>
+      eds.filter((e) => !selectedEdgeIds.has(e.id) && !selectedNodeIds.has(e.source) && !selectedNodeIds.has(e.target))
+    );
+  }, [selectedNodes, selectedEdges, setNodes, setEdges, takeSnapshot]);
+
+  // Align nodes helper
+  const handleAlignNodes = (alignment: 'left' | 'center' | 'right' | 'top' | 'middle' | 'bottom') => {
+    if (selectedNodes.length < 2) return;
+    takeSnapshot();
+
+    const xs = selectedNodes.map((n) => n.position.x);
+    const ys = selectedNodes.map((n) => n.position.y);
+
+    const minX = Math.min(...xs);
+    const maxX = Math.max(...xs);
+    const minY = Math.min(...ys);
+    const maxY = Math.max(...ys);
+
+    setNodes((nds) =>
+      nds.map((n) => {
+        if (!n.selected) return n;
+        let newX = n.position.x;
+        let newY = n.position.y;
+
+        if (alignment === 'left') newX = minX;
+        else if (alignment === 'right') newX = maxX;
+        else if (alignment === 'center') newX = (minX + maxX) / 2;
+        else if (alignment === 'top') newY = minY;
+        else if (alignment === 'bottom') newY = maxY;
+        else if (alignment === 'middle') newY = (minY + maxY) / 2;
+
+        return { ...n, position: { x: newX, y: newY } };
+      })
+    );
+  };
+
+  // Distribute nodes helper
+  const handleDistributeNodes = (direction: 'horizontal' | 'vertical') => {
+    if (selectedNodes.length < 3) return;
+    takeSnapshot();
+
+    const sorted = [...selectedNodes].sort((a, b) =>
+      direction === 'horizontal' ? a.position.x - b.position.x : a.position.y - b.position.y
+    );
+
+    const first = sorted[0].position[direction === 'horizontal' ? 'x' : 'y'];
+    const last = sorted[sorted.length - 1].position[direction === 'horizontal' ? 'x' : 'y'];
+    const gap = (last - first) / (sorted.length - 1);
+
+    const posMap: Record<string, number> = {};
+    sorted.forEach((n, idx) => {
+      posMap[n.id] = first + gap * idx;
+    });
+
+    setNodes((nds) =>
+      nds.map((n) => {
+        if (!n.selected || posMap[n.id] === undefined) return n;
+        return {
+          ...n,
+          position: {
+            ...n.position,
+            [direction === 'horizontal' ? 'x' : 'y']: posMap[n.id],
+          },
+        };
+      })
+    );
+  };
+
+  // Undo / Redo
+  const handleUndo = useCallback(() => {
+    if (historyIndex > 0) {
+      const prev = history[historyIndex - 1];
+      setNodes(prev.nodes);
+      setEdges(prev.edges);
+      setHistoryIndex((i) => i - 1);
+    }
+  }, [history, historyIndex, setNodes, setEdges]);
+
+  const handleRedo = useCallback(() => {
+    if (historyIndex < history.length - 1) {
+      const next = history[historyIndex + 1];
+      setNodes(next.nodes);
+      setEdges(next.edges);
+      setHistoryIndex((i) => i + 1);
+    }
+  }, [history, historyIndex, setNodes, setEdges]);
+
+  // Keyboard shortcuts listener
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      const activeTag = (document.activeElement?.tagName || '').toLowerCase();
+      if (activeTag === 'input' || activeTag === 'textarea') return;
+
+      // Ctrl + Z: Undo
+      if (e.ctrlKey && e.key.toLowerCase() === 'z' && !e.shiftKey) {
+        e.preventDefault();
+        handleUndo();
+      }
+      // Ctrl + Y or Ctrl + Shift + Z: Redo
+      else if ((e.ctrlKey && e.key.toLowerCase() === 'y') || (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'z')) {
+        e.preventDefault();
+        handleRedo();
+      }
+      // Ctrl + D: Duplicate
+      else if (e.ctrlKey && e.key.toLowerCase() === 'd') {
+        e.preventDefault();
+        handleDuplicateSelected();
+      }
+      // Delete / Backspace: Delete selected
+      else if (e.key === 'Delete' || e.key === 'Backspace') {
+        e.preventDefault();
+        handleDeleteSelected();
+      }
+      // Ctrl + C: Copy
+      else if (e.ctrlKey && e.key.toLowerCase() === 'c') {
+        if (selectedNodes.length > 0 || selectedEdges.length > 0) {
+          setClipboard({ nodes: selectedNodes, edges: selectedEdges });
+        }
+      }
+      // Ctrl + V: Paste
+      else if (e.ctrlKey && e.key.toLowerCase() === 'v') {
+        if (clipboard) {
+          takeSnapshot();
+          handleDuplicateSelected();
+        }
+      }
+      // Ctrl + S: Save
+      else if (e.ctrlKey && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        const projectData: ProjectData = {
+          version: '1.0.0',
+          projectName,
+          updatedAt: new Date().toISOString(),
+          nodes,
+          edges,
+        };
+        saveCurrentProject(projectData);
+        setLastSavedTime(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [handleUndo, handleRedo, handleDuplicateSelected, handleDeleteSelected, selectedNodes, selectedEdges, clipboard, projectName, nodes, edges, takeSnapshot]);
+
+  // Flow simulation toggle (animates edges)
+  const handleToggleSimulation = () => {
+    const newState = !isSimulating;
+    setIsSimulating(newState);
+    setEdges((eds) =>
+      eds.map((e) => ({
+        ...e,
+        data: {
+          ...(e.data as any),
+          animated: newState,
+        },
+      }))
+    );
+  };
+
+  // Load template
+  const handleSelectTemplate = (template: FlowsheetTemplate) => {
+    takeSnapshot();
+    setProjectName(template.name);
+    const hasTitleBlock = template.nodes.some((n) => n.type === 'titleblock');
+    const nodesToSet = hasTitleBlock
+      ? template.nodes
+      : [
+          ...template.nodes,
+          {
+            ...defaultTitleBlockNode,
+            id: `titleblock_${Date.now()}`,
+            data: {
+              ...defaultTitleBlockNode.data,
+              projectName: template.name,
+            },
+          },
+        ];
+    setNodes(nodesToSet);
+    setEdges(template.edges);
+    setTimeout(() => fitView({ padding: 0.15, duration: 400 }), 50);
+  };
+
+  // New Blank Flowsheet
+  const handleNewFlowsheet = () => {
+    takeSnapshot();
+    setProjectName('Nuevo Flowsheet de Planta');
+    setNodes([
+      {
+        id: `titleblock_${Date.now()}`,
+        type: 'titleblock',
+        position: { x: 500, y: 350 },
+        data: {
+          plantTitle: 'PLANTA CONCENTRADORA MINERA',
+          companyLogoText: 'METALFLOW',
+          projectName: 'Nuevo Flowsheet de Planta',
+          drawingType: 'FLOWSHEET PFD',
+          scale: 'S/E (ESQUEMÁTICO)',
+          drawingNumber: 'DWG-MET-001',
+          revision: 'Rev 0',
+          date: new Date().toLocaleDateString(),
+          designedBy: 'Ing. Metalurgista',
+          approvedBy: 'Superintendencia Planta',
+          customFields: [],
+          width: 340,
+          height: 180,
+        },
+      },
+    ]);
+    setEdges([]);
+  };
+
+  const handleQuickSave = () => {
+    const projectData: ProjectData = {
+      version: '1.0.0',
+      projectName,
+      updatedAt: new Date().toISOString(),
+      nodes,
+      edges,
+      pageSettings: { pageSize, orientation },
+    };
+    saveProjectToLibrary(projectData);
+    setLastSavedTime(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
+    setSaveToast(`¡Flowsheet "${projectName}" guardado en la biblioteca!`);
+    setTimeout(() => setSaveToast(null), 3000);
+  };
+
+  // Export handlers
+  const handleExport = async (format: 'png' | 'pptx' | 'svg' | 'pdf' | 'json') => {
+    const canvasEl = reactFlowWrapper.current?.querySelector('.react-flow__renderer') as HTMLElement;
+    if (!canvasEl && format !== 'json') return;
+
+    const baseName = projectName.toLowerCase().replace(/[^a-z0-9]/g, '-').replace(/-+/g, '-');
+
+    if (format === 'png') {
+      await exportToPng(canvasEl, `${baseName}.png`, false, 2.5);
+    } else if (format === 'svg') {
+      await exportToSvg(canvasEl, `${baseName}.svg`);
+    } else if (format === 'pdf') {
+      await exportToPdf(canvasEl, projectName, `${baseName}.pdf`);
+    } else if (format === 'pptx') {
+      await exportToPptx(canvasEl, projectName, nodes, edges, `${baseName}.pptx`);
+    } else if (format === 'json') {
+      const projectData: ProjectData = {
+        version: '1.0.0',
+        projectName,
+        updatedAt: new Date().toISOString(),
+        nodes,
+        edges,
+        pageSettings: { pageSize, orientation },
+      };
+      exportToJson(projectData, `${baseName}.metalflow.json`);
+    }
+  };
+
+  // Import JSON project
+  const handleImportJson = () => {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = '.json';
+    input.onchange = async (e) => {
+      const file = (e.target as HTMLInputElement).files?.[0];
+      if (!file) return;
+      try {
+        const loaded = await importFromJson(file);
+        takeSnapshot();
+        setProjectName(loaded.projectName || 'Proyecto Importado');
+        setNodes(loaded.nodes);
+        setEdges(loaded.edges);
+        setTimeout(() => fitView({ padding: 0.15, duration: 400 }), 50);
+      } catch (err) {
+        alert('Error al importar el archivo JSON del proyecto.');
+      }
+    };
+    input.click();
+  };
+
+  // Maximize canvas helper (collapses or restores both sidebars)
+  const isCanvasMaximized = isLeftCollapsed && isRightCollapsed;
+  const handleToggleMaximizeCanvas = useCallback(() => {
+    if (isCanvasMaximized) {
+      setIsLeftCollapsed(false);
+      setIsRightCollapsed(false);
+    } else {
+      setIsLeftCollapsed(true);
+      setIsRightCollapsed(true);
+    }
+  }, [isCanvasMaximized]);
+
+  // Save customized equipment from Paint Designer
+  const handleSaveCustomEquipment = useCallback(
+    (equipment: EquipmentDefinition, dataUrl: string, targetNodeId?: string | null) => {
+      takeSnapshot();
+
+      // 1. If targeting a specific node on canvas, update its customSvg and ports immediately
+      if (targetNodeId) {
+        setNodes((nds) =>
+          nds.map((n) => {
+            if (n.id === targetNodeId) {
+              const currentW = (n.data as any)?.specs?.width ? parseInt((n.data as any).specs.width) : (n.width || 115);
+              const targetH = Math.round(currentW * (380 / 460));
+              return {
+                ...n,
+                data: {
+                  ...n.data,
+                  customSvg: dataUrl,
+                  customPorts: equipment.ports,
+                  name: equipment.name,
+                  specs: {
+                    ...((n.data as any)?.specs || {}),
+                    width: String(currentW),
+                    height: String(targetH),
+                  },
+                },
+              };
+            }
+            return n;
+          })
+        );
+      }
+
+      // 2. Also register in the global catalog and localStorage for future drag & drop
+      const existingIdx = EQUIPMENT_CATALOG.findIndex((e) => e.id === equipment.id);
+      const updatedEq: EquipmentDefinition = {
+        ...equipment,
+        customSvg: dataUrl,
+      };
+
+      if (existingIdx >= 0) {
+        EQUIPMENT_CATALOG[existingIdx] = updatedEq;
+      } else {
+        EQUIPMENT_CATALOG.push(updatedEq);
+      }
+
+      try {
+        const stored = localStorage.getItem('metalflow-custom-equipment');
+        const list: EquipmentDefinition[] = stored ? JSON.parse(stored) : [];
+        const localIdx = list.findIndex((e) => e.id === equipment.id);
+        if (localIdx >= 0) {
+          list[localIdx] = updatedEq;
+        } else {
+          list.push(updatedEq);
+        }
+        localStorage.setItem('metalflow-custom-equipment', JSON.stringify(list));
+      } catch (err) {
+        console.error('Failed saving custom equipment to localStorage', err);
+      }
+
+      setSaveToast(`Equipo "${equipment.name}" guardado exitosamente`);
+      setTimeout(() => setSaveToast(null), 3000);
+      setDesignerEquipment({ isOpen: false });
+    },
+    [setNodes]
+  );
+
+  // Layer ordering helpers (Capas / Z-Index)
+  const handleBringToFront = useCallback(
+    (nodeId: string) => {
+      takeSnapshot();
+      setNodes((nds) => {
+        const idx = nds.findIndex((n) => n.id === nodeId);
+        if (idx === -1) return nds;
+        const targetNode = nds[idx];
+        const maxZ = nds.reduce(
+          (max, n) => Math.max(max, (n.zIndex as number) || (n.style?.zIndex as number) || 0),
+          0
+        );
+        const newZ = maxZ + 10;
+        const updatedNode = {
+          ...targetNode,
+          zIndex: newZ,
+          style: {
+            ...(targetNode.style || {}),
+            zIndex: newZ,
+          },
+        };
+        const nextNodes = nds.filter((n) => n.id !== nodeId);
+        nextNodes.push(updatedNode);
+        return nextNodes;
+      });
+    },
+    [takeSnapshot, setNodes]
+  );
+
+  const handleSendToBack = useCallback(
+    (nodeId: string) => {
+      takeSnapshot();
+      setNodes((nds) => {
+        const idx = nds.findIndex((n) => n.id === nodeId);
+        if (idx === -1) return nds;
+        const targetNode = nds[idx];
+        const minZ = nds.reduce(
+          (min, n) => Math.min(min, (n.zIndex as number) || (n.style?.zIndex as number) || 0),
+          0
+        );
+        const newZ = Math.min(-10, minZ - 10);
+        const updatedNode = {
+          ...targetNode,
+          zIndex: newZ,
+          style: {
+            ...(targetNode.style || {}),
+            zIndex: newZ,
+          },
+          selected: false,
+        };
+        const nextNodes = nds.filter((n) => n.id !== nodeId);
+        nextNodes.unshift(updatedNode);
+        return nextNodes;
+      });
+    },
+    [takeSnapshot, setNodes]
+  );
+
+  const handleBringForward = useCallback(
+    (nodeId: string) => {
+      takeSnapshot();
+      setNodes((nds) => {
+        const idx = nds.findIndex((n) => n.id === nodeId);
+        if (idx === -1 || idx === nds.length - 1) return nds;
+        const targetNode = nds[idx];
+        const nextNode = nds[idx + 1];
+        const newZ = Math.max(
+          ((nextNode.zIndex as number) || (nextNode.style?.zIndex as number) || 0) + 1,
+          ((targetNode.zIndex as number) || (targetNode.style?.zIndex as number) || 0) + 1
+        );
+        const updatedTarget = {
+          ...targetNode,
+          zIndex: newZ,
+          style: { ...(targetNode.style || {}), zIndex: newZ },
+        };
+        const nextNodes = [...nds];
+        nextNodes[idx] = nextNode;
+        nextNodes[idx + 1] = updatedTarget;
+        return nextNodes;
+      });
+    },
+    [takeSnapshot, setNodes]
+  );
+
+  const handleSendBackward = useCallback(
+    (nodeId: string) => {
+      takeSnapshot();
+      setNodes((nds) => {
+        const idx = nds.findIndex((n) => n.id === nodeId);
+        if (idx <= 0) return nds;
+        const targetNode = nds[idx];
+        const prevNode = nds[idx - 1];
+        const newZ = Math.min(
+          ((prevNode.zIndex as number) || (prevNode.style?.zIndex as number) || 0) - 1,
+          ((targetNode.zIndex as number) || (targetNode.style?.zIndex as number) || 0) - 1
+        );
+        const updatedTarget = {
+          ...targetNode,
+          zIndex: newZ,
+          style: { ...(targetNode.style || {}), zIndex: newZ },
+        };
+        const nextNodes = [...nds];
+        nextNodes[idx] = prevNode;
+        nextNodes[idx - 1] = updatedTarget;
+        return nextNodes;
+      });
+    },
+    [takeSnapshot, setNodes]
+  );
+
+  // Context Menu triggers
+  const onNodeContextMenu = useCallback((event: React.MouseEvent, node: Node) => {
+    event.preventDefault();
+    setContextMenu({
+      x: event.clientX,
+      y: event.clientY,
+      targetType: 'node',
+      targetId: node.id,
+    });
+  }, []);
+
+  const onEdgeContextMenu = useCallback((event: React.MouseEvent, edge: Edge) => {
+    event.preventDefault();
+    setContextMenu({
+      x: event.clientX,
+      y: event.clientY,
+      targetType: 'edge',
+      targetId: edge.id,
+    });
+  }, []);
+
+  const onPaneContextMenu = useCallback((event: MouseEvent | React.MouseEvent) => {
+    event.preventDefault();
+    setContextMenu({
+      x: event.clientX,
+      y: event.clientY,
+      targetType: 'canvas',
+    });
+  }, []);
+
+  return (
+    <div className="flex flex-col h-screen w-screen overflow-hidden bg-slate-100 font-sans">
+      {/* Top Bar */}
+      <TopBar
+        projectName={projectName}
+        onProjectNameChange={setProjectName}
+        canUndo={historyIndex > 0}
+        canRedo={historyIndex < history.length - 1}
+        onUndo={handleUndo}
+        onRedo={handleRedo}
+        onZoomIn={() => zoomIn({ duration: 200 })}
+        onZoomOut={() => zoomOut({ duration: 200 })}
+        onFitView={() => fitView({ padding: 0.2, duration: 300 })}
+        showGrid={showGrid}
+        onToggleGrid={() => setShowGrid(!showGrid)}
+        snapToGrid={snapToGrid}
+        onToggleSnapToGrid={() => setSnapToGrid(!snapToGrid)}
+        isSimulating={isSimulating}
+        onToggleSimulation={handleToggleSimulation}
+        onAddTextNode={handleAddTextNode}
+        onOpenTemplates={() => setIsTemplatesOpen(true)}
+        onOpenPageSettings={() => setIsPageSettingsOpen(true)}
+        onOpenLibrary={() => setIsLibraryOpen(true)}
+        onQuickSave={handleQuickSave}
+        onNewFlowsheet={handleNewFlowsheet}
+        onExport={handleExport}
+        onImportJson={handleImportJson}
+        lastSavedTime={lastSavedTime}
+        isLeftCollapsed={isLeftCollapsed}
+        onToggleLeft={() => setIsLeftCollapsed(!isLeftCollapsed)}
+        isRightCollapsed={isRightCollapsed}
+        onToggleRight={() => setIsRightCollapsed(!isRightCollapsed)}
+        isCanvasMaximized={isCanvasMaximized}
+        onToggleMaximizeCanvas={handleToggleMaximizeCanvas}
+        selectionMode={selectionMode}
+        onSetSelectionMode={setSelectionMode}
+        onOpenAuth={() => setIsAuthModalOpen(true)}
+        onOpenProjects={() => setIsMyProjectsModalOpen(true)}
+      />
+
+      {/* Save Notification Toast */}
+      {saveToast && (
+        <div className="absolute top-16 right-6 z-[200] bg-emerald-600 text-white text-xs font-semibold px-4 py-2 rounded-lg shadow-xl flex items-center gap-2 animate-in fade-in slide-in-from-top-2">
+          <span>{saveToast}</span>
+        </div>
+      )}
+
+      {/* Main Workspace Body */}
+      <div className="flex flex-1 overflow-hidden relative">
+        {/* Left Equipment Library Panel (Collapsible & Resizable) */}
+        <div
+          style={{ width: isLeftCollapsed ? 0 : `${leftPanelWidth}px` }}
+          className={`relative shrink-0 z-20 flex ${
+            isResizingLeft ? '' : 'transition-[width] duration-200 ease-in-out'
+          }`}
+        >
+          <div
+            style={{ width: `${leftPanelWidth}px` }}
+            className="h-full overflow-hidden bg-white border-r border-slate-200"
+          >
+            <EquipmentLibrary
+              onAddEquipment={handleAddEquipment}
+              onAddShape={handleAddShape}
+              onAddImage={handleAddImage}
+              onAddTable={handleAddTable}
+              onAddTitleBlock={handleAddTitleBlock}
+              onEditPorts={(eq) => setPortEditorState({ equipment: eq, targetNodeId: null })}
+              onOpenDesigner={(eq) => setDesignerEquipment({ isOpen: true, equipment: eq })}
+              activeStreamType={activeStreamType}
+              onSelectStreamType={setActiveStreamType}
+            />
+          </div>
+
+          {/* Resizable Splitter Handle on right border */}
+          {!isLeftCollapsed && (
+            <div
+              onMouseDown={handleLeftResizeMouseDown}
+              className="absolute top-0 -right-1.5 w-3 h-full cursor-col-resize hover:bg-blue-500/20 transition-colors z-40 flex items-center justify-center group"
+              title="Arrastra para redimensionar el ancho del panel izquierdo"
+            >
+              <div className="w-1 h-12 bg-slate-300 group-hover:bg-blue-600 rounded-full transition-colors shadow-xs" />
+            </div>
+          )}
+
+          {/* Collapse/Expand Floating Tab on edge */}
+          <button
+            onClick={() => setIsLeftCollapsed(!isLeftCollapsed)}
+            className="absolute top-1/2 -right-3 -translate-y-1/2 z-30 w-6 h-10 bg-white border border-slate-300 rounded-r-md shadow-md hover:bg-blue-50 text-slate-500 hover:text-blue-600 flex items-center justify-center transition-colors cursor-pointer"
+            title={isLeftCollapsed ? 'Expandir Biblioteca' : 'Minimizar Biblioteca'}
+          >
+            {isLeftCollapsed ? <ChevronRight size={14} /> : <ChevronLeft size={14} />}
+          </button>
+        </div>
+
+        {/* Central Canvas */}
+        <div
+          ref={reactFlowWrapper}
+          className="flex-1 h-full relative flowsheet-canvas bg-white"
+          onDragOver={onDragOver}
+          onDrop={onDrop}
+        >
+          <ReactFlow
+            nodes={nodes}
+            edges={edges}
+            onNodesChange={onNodesChange}
+            onEdgesChange={onEdgesChange}
+            onConnect={onConnect}
+            onConnectEnd={onConnectEnd}
+            onReconnect={onReconnect}
+            edgesReconnectable={true}
+            elevateNodesOnSelect={false}
+            elevateEdgesOnSelect={false}
+            reconnectRadius={32}
+            connectionRadius={45}
+            isValidConnection={(conn) => conn.source !== conn.target}
+            connectionMode={ConnectionMode.Loose}
+            nodeTypes={nodeTypes}
+            edgeTypes={edgeTypes}
+            style={{ backgroundColor: '#ffffff' }}
+            snapToGrid={snapToGrid}
+            snapGrid={[15, 15]}
+            fitView
+            minZoom={0.15}
+            maxZoom={2.5}
+            selectionOnDrag={selectionMode === 'marquee'}
+            selectionMode={SelectionMode.Partial}
+            panOnDrag={selectionMode === 'marquee' ? [1, 2] : true}
+            selectNodesOnDrag={false}
+            elementsSelectable={true}
+            onNodeContextMenu={onNodeContextMenu}
+            onEdgeContextMenu={onEdgeContextMenu}
+            onPaneContextMenu={onPaneContextMenu}
+            proOptions={{ hideAttribution: true }}
+            className="bg-white"
+          >
+            {showGrid && (
+              <Background
+                variant={BackgroundVariant.Dots}
+                gap={24}
+                size={1.2}
+                color="#CBD5E1"
+                bgColor="#ffffff"
+              />
+            )}
+            <Controls position="top-left" className="bg-white border border-slate-200 shadow-md rounded-lg ml-2 mt-2" />
+            <MiniMap
+              position="bottom-left"
+              nodeStrokeColor="#1E40AF"
+              nodeColor="#E2E8F0"
+              nodeBorderRadius={2}
+              maskColor="rgba(241, 245, 249, 0.7)"
+              className="border border-slate-200 rounded-lg shadow-md mb-2 ml-2"
+            />
+
+          </ReactFlow>
+
+          {/* Multi-selection Floating Badge & Actions Bar */}
+          {selectedNodes.length > 1 && (
+            <div className="absolute top-4 left-1/2 -translate-x-1/2 z-30 bg-slate-900/90 backdrop-blur-xs text-white text-xs font-semibold px-4 py-2 rounded-xl shadow-xl flex items-center gap-3 border border-slate-700 animate-in fade-in slide-in-from-top-2">
+              <span className="flex items-center gap-1.5 text-blue-400">
+                <BoxSelect size={15} />
+                <span>{selectedNodes.length} equipos seleccionados</span>
+              </span>
+              <span className="text-slate-500">|</span>
+              <span className="text-[11px] text-slate-300">Arrastra cualquiera para moverlos juntos</span>
+              <span className="text-slate-500">|</span>
+              <button
+                onClick={handleDuplicateSelected}
+                className="hover:text-blue-400 flex items-center gap-1 transition-colors"
+                title="Duplicar grupo seleccionado"
+              >
+                <Copy size={12} /> Duplicar
+              </button>
+              <button
+                onClick={() => handleAlignNodes('middle')}
+                className="hover:text-blue-400 flex items-center gap-1 transition-colors"
+                title="Alinear centros horizontalmente"
+              >
+                <AlignCenter size={12} /> Alinear
+              </button>
+              <button
+                onClick={() => setNodes((nds) => nds.map((n) => ({ ...n, selected: false })))}
+                className="text-slate-400 hover:text-white ml-1 text-xs"
+                title="Deseleccionar todo"
+              >
+                ✕
+              </button>
+            </div>
+          )}
+
+          {/* Context Menu */}
+          {contextMenu && (
+            <ContextMenu
+              x={contextMenu.x}
+              y={contextMenu.y}
+              targetType={contextMenu.targetType}
+              targetId={contextMenu.targetId}
+              onClose={() => setContextMenu(null)}
+              onCopy={() => {
+                if (selectedNodes.length > 0 || selectedEdges.length > 0) {
+                  setClipboard({ nodes: selectedNodes, edges: selectedEdges });
+                }
+              }}
+              onPaste={handleDuplicateSelected}
+              onDuplicate={handleDuplicateSelected}
+              onDelete={handleDeleteSelected}
+              onAddComment={
+                contextMenu.targetType === 'edge'
+                  ? () => {
+                      // Handled inside edge badge or properties panel
+                    }
+                  : undefined
+              }
+              onAddText={handleAddTextNode}
+              onBringToFront={
+                contextMenu.targetType === 'node' && contextMenu.targetId
+                  ? () => handleBringToFront(contextMenu.targetId!)
+                  : undefined
+              }
+              onSendToBack={
+                contextMenu.targetType === 'node' && contextMenu.targetId
+                  ? () => handleSendToBack(contextMenu.targetId!)
+                  : undefined
+              }
+            />
+          )}
+        </div>
+
+        {/* Right Properties Inspector Panel (Collapsible) */}
+        <div
+          className={`relative transition-all duration-300 ease-in-out shrink-0 z-20 flex ${
+            isRightCollapsed ? 'w-0' : 'w-80'
+          }`}
+        >
+          {/* Collapse/Expand Floating Tab on edge */}
+          <button
+            onClick={() => setIsRightCollapsed(!isRightCollapsed)}
+            className="absolute top-1/2 -left-3 -translate-y-1/2 z-30 w-6 h-10 bg-white border border-slate-300 rounded-l-md shadow-md hover:bg-blue-50 text-slate-500 hover:text-blue-600 flex items-center justify-center transition-colors cursor-pointer"
+            title={isRightCollapsed ? 'Expandir Propiedades' : 'Minimizar Propiedades'}
+          >
+            {isRightCollapsed ? <ChevronLeft size={14} /> : <ChevronRight size={14} />}
+          </button>
+          <div className="w-80 h-full overflow-hidden bg-white border-l border-slate-200">
+            <PropertiesPanel
+              selectedNodes={selectedNodes}
+              selectedEdges={selectedEdges}
+              allNodes={nodes}
+              onUpdateNodeData={handleUpdateNodeData}
+              onUpdateEdgeData={handleUpdateEdgeData}
+              onAlignNodes={handleAlignNodes}
+              onDistributeNodes={handleDistributeNodes}
+              onDuplicateSelected={handleDuplicateSelected}
+              onDeleteSelected={handleDeleteSelected}
+              onEditPorts={(eq, nodeId) => setPortEditorState({ equipment: eq, targetNodeId: nodeId })}
+              onOpenDesigner={(eq, nodeId) => setDesignerEquipment({ isOpen: true, equipment: eq, targetNodeId: nodeId })}
+              onBringToFront={handleBringToFront}
+              onSendToBack={handleSendToBack}
+              onBringForward={handleBringForward}
+              onSendBackward={handleSendBackward}
+            />
+          </div>
+        </div>
+      </div>
+
+      {/* Equipment Paint Designer & Port Placer Modal */}
+      <EquipmentDesignerModal
+        isOpen={designerEquipment.isOpen}
+        initialEquipment={designerEquipment.equipment}
+        targetNodeId={designerEquipment.targetNodeId}
+        onClose={() => setDesignerEquipment({ isOpen: false })}
+        onSaveCustomEquipment={handleSaveCustomEquipment}
+      />
+
+      {/* Port / Anchor Points Editor Modal */}
+      <PortEditorModal
+        isOpen={!!portEditorState.equipment}
+        equipment={portEditorState.equipment}
+        onClose={() => setPortEditorState({ equipment: null, targetNodeId: null })}
+        onSavePorts={handleSaveCustomPorts}
+      />
+
+      {/* Independent Draggable Process Comments Dialog */}
+      {activeCommentsEdge && (
+        <DraggableCommentsDialog
+          isOpen={true}
+          edgeId={activeCommentsEdge.edgeId}
+          edgeLabel={activeCommentsEdge.edgeLabel}
+          streamColor={activeCommentsEdge.streamColor}
+          comments={activeCommentsEdge.comments}
+          onClose={() => setActiveCommentsEdge(null)}
+          onAddComment={handleAddCommentToEdge}
+          onDeleteComment={handleDeleteCommentFromEdge}
+        />
+      )}
+
+      {/* Templates Modal */}
+      <TemplatesModal
+        isOpen={isTemplatesOpen}
+        onClose={() => setIsTemplatesOpen(false)}
+        onSelectTemplate={handleSelectTemplate}
+      />
+
+      {/* Project Library Modal */}
+      <ProjectLibraryModal
+        isOpen={isLibraryOpen}
+        onClose={() => setIsLibraryOpen(false)}
+        currentProject={{
+          version: '1.0.0',
+          projectName,
+          updatedAt: new Date().toISOString(),
+          nodes,
+          edges,
+          pageSettings: { pageSize, orientation },
+        }}
+        onLoadProject={(loadedProject) => {
+          takeSnapshot();
+          setProjectName(loadedProject.projectName || 'Flowsheet');
+          setNodes(loadedProject.nodes || []);
+          setEdges(loadedProject.edges || []);
+          if (loadedProject.pageSettings) {
+            setPageSize(loadedProject.pageSettings.pageSize || '16:9');
+            setOrientation(loadedProject.pageSettings.orientation || 'landscape');
+          }
+          setTimeout(() => fitView({ padding: 0.15, duration: 400 }), 50);
+        }}
+        onNewFlowsheet={handleNewFlowsheet}
+      />
+
+      {/* Cloud Auth & Google Sign-In Modal */}
+      <AuthModal
+        isOpen={isAuthModalOpen}
+        onClose={() => setIsAuthModalOpen(false)}
+      />
+
+      {/* Cloud Flowsheets Manager (Freemium 2-project limit) */}
+      <MyProjectsModal
+        isOpen={isMyProjectsModalOpen}
+        onClose={() => setIsMyProjectsModalOpen(false)}
+        currentNodes={nodes}
+        currentEdges={edges}
+        currentProjectName={projectName}
+        onLoadProject={handleLoadCloudProject}
+        onNewFlowsheet={handleNewFlowsheet}
+      />
+
+      {/* Page Settings Modal */}
+      <PageSettingsModal
+        isOpen={isPageSettingsOpen}
+        onClose={() => setIsPageSettingsOpen(false)}
+        pageSize={pageSize}
+        onPageSizeChange={setPageSize}
+        orientation={orientation}
+        onOrientationChange={setOrientation}
+        showTitleBlock={showTitleBlock}
+        onToggleTitleBlock={() => setShowTitleBlock(!showTitleBlock)}
+        plantTitle={plantTitle}
+        onPlantTitleChange={setPlantTitle}
+        drawingNumber={drawingNumber}
+        onDrawingNumberChange={setDrawingNumber}
+        revision={revision}
+        onRevisionChange={setRevision}
+      />
+    </div>
+  );
+}
+
+export default function App() {
+  return (
+    <ReactFlowProvider>
+      <FlowsheetEditor />
+    </ReactFlowProvider>
+  );
+}

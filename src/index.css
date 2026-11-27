@@ -1,0 +1,129 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: light !important;
+}
+
+@layer base {
+  body {
+    background-color: #ffffff !important;
+    color: #1e293b !important;
+    overflow: hidden;
+    user-select: none;
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  }
+}
+
+/* Force React Flow Canvas to be 100% pure white */
+.react-flow,
+.react-flow__pane,
+.react-flow__viewport,
+.flowsheet-canvas {
+  background-color: #ffffff !important;
+  background: #ffffff !important;
+  --xy-background-color-default: #ffffff !important;
+  --xy-background-pattern-dots-color-default: #cbd5e1 !important;
+}
+
+/* Custom styles for React Flow connection handles */
+.react-flow__handle {
+  width: 7px !important;
+  height: 7px !important;
+  border-radius: 50% !important;
+  border: 1.5px solid #2563eb !important;
+  background-color: #ffffff !important;
+  z-index: 50 !important;
+  position: absolute !important;
+  bottom: auto !important;
+  right: auto !important;
+  transform: translate(-50%, -50%) !important;
+  transition: transform 0.15s ease-in-out, background-color 0.15s ease-in-out !important;
+  opacity: 0.9 !important;
+}
+
+/* Enlarge hit-area of handles without changing visual appearance */
+.react-flow__handle::before {
+  content: '';
+  position: absolute;
+  top: -8px;
+  left: -8px;
+  right: -8px;
+  bottom: -8px;
+  cursor: crosshair;
+}
+
+/* When hovering near node or handle, make ports very clear */
+.group:hover .react-flow__handle,
+.react-flow__handle:hover {
+  opacity: 1 !important;
+  background-color: #2563eb !important;
+  transform: translate(-50%, -50%) scale(1.4) !important;
+  box-shadow: 0 0 6px rgba(37, 99, 235, 0.6) !important;
+}
+
+.react-flow__handle-connecting {
+  background-color: #ef4444 !important;
+  border-color: #dc2626 !important;
+}
+
+.react-flow__handle-valid {
+  background-color: #10b981 !important;
+  border-color: #059669 !important;
+}
+
+/* Edge reconnection handles (React Flow Edge Updater) */
+.react-flow__edgeupdater {
+  cursor: grab !important;
+  fill: #3b82f6 !important;
+  stroke: #ffffff !important;
+  stroke-width: 2px !important;
+  r: 7 !important;
+  transition: r 0.15s ease-in-out, fill 0.15s ease-in-out;
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.25));
+}
+
+.react-flow__edgeupdater:hover {
+  cursor: grabbing !important;
+  fill: #1d4ed8 !important;
+  r: 9 !important;
+}
+
+.react-flow__edge-path {
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* Edge Label Renderer & Waypoint controls strictly on top of selected edge interaction SVGs */
+.react-flow__edgelabel-renderer {
+  z-index: 2000 !important;
+  pointer-events: none !important;
+}
+
+.react-flow__edgelabel-renderer > * {
+  pointer-events: all;
+}
+
+/* Animation for active process flows */
+@keyframes flowDash {
+  to {
+    stroke-dashoffset: -24;
+  }
+}
+
+.animate-flow-dash {
+  animation: flowDash 1s linear infinite;
+}
+
+/* Minimap styling */
+.react-flow__minimap {
+  background-color: #ffffff !important;
+}
+
+/* Print and PPTX export styling rules */
+@media print {
+  .no-print {
+    display: none !important;
+  }
+}

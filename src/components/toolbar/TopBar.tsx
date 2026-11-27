@@ -1,0 +1,607 @@
+import React, { useState } from 'react';
+import {
+  Undo,
+  Redo,
+  ZoomIn,
+  ZoomOut,
+  Maximize2,
+  Grid,
+  Magnet,
+  Download,
+  FilePlus,
+  BookOpen,
+  Settings,
+  Type,
+  Activity,
+  CheckCircle2,
+  ChevronDown,
+  FileText,
+  Image,
+  Presentation,
+  Code,
+  FolderKanban,
+  Save,
+  Minimize2,
+  PanelLeft,
+  PanelRight,
+  MousePointer,
+  BoxSelect,
+  Cloud,
+  User,
+  LogIn,
+  LogOut,
+  Sparkles,
+} from 'lucide-react';
+import { useAuth } from '../../context/AuthContext';
+
+interface TopBarProps {
+  projectName: string;
+  onProjectNameChange: (name: string) => void;
+  canUndo: boolean;
+  canRedo: boolean;
+  onUndo: () => void;
+  onRedo: () => void;
+  onZoomIn: () => void;
+  onZoomOut: () => void;
+  onFitView: () => void;
+  showGrid: boolean;
+  onToggleGrid: () => void;
+  snapToGrid: boolean;
+  onToggleSnapToGrid: () => void;
+  isSimulating: boolean;
+  onToggleSimulation: () => void;
+  onAddTextNode: () => void;
+  onOpenTemplates: () => void;
+  onOpenPageSettings: () => void;
+  onOpenLibrary?: () => void;
+  onQuickSave?: () => void;
+  isLeftCollapsed?: boolean;
+  onToggleLeft?: () => void;
+  isRightCollapsed?: boolean;
+  onToggleRight?: () => void;
+  isCanvasMaximized?: boolean;
+  onToggleMaximizeCanvas?: () => void;
+  selectionMode?: 'pointer' | 'marquee';
+  onSetSelectionMode?: (mode: 'pointer' | 'marquee') => void;
+  onNewFlowsheet: () => void;
+  onExport: (format: 'png' | 'pptx' | 'svg' | 'pdf' | 'json') => void;
+  onImportJson: () => void;
+  lastSavedTime?: string;
+  onOpenAuth?: () => void;
+  onOpenProjects?: () => void;
+}
+
+export const TopBar: React.FC<TopBarProps> = ({
+  projectName,
+  onProjectNameChange,
+  canUndo,
+  canRedo,
+  onUndo,
+  onRedo,
+  onZoomIn,
+  onZoomOut,
+  onFitView,
+  showGrid,
+  onToggleGrid,
+  snapToGrid,
+  onToggleSnapToGrid,
+  isSimulating,
+  onToggleSimulation,
+  onAddTextNode,
+  onOpenTemplates,
+  onOpenPageSettings,
+  onOpenLibrary,
+  onQuickSave,
+  isLeftCollapsed,
+  onToggleLeft,
+  isRightCollapsed,
+  onToggleRight,
+  isCanvasMaximized,
+  onToggleMaximizeCanvas,
+  selectionMode = 'pointer',
+  onSetSelectionMode,
+  onNewFlowsheet,
+  onExport,
+  onImportJson,
+  lastSavedTime = 'Ahora',
+  onOpenAuth,
+  onOpenProjects,
+}) => {
+  const { user, signOut } = useAuth();
+  const [showExportMenu, setShowExportMenu] = useState(false);
+  const [showUserMenu, setShowUserMenu] = useState(false);
+  const [isEditingName, setIsEditingName] = useState(false);
+
+  return (
+    <header className="h-14 bg-white border-b border-slate-200 px-3 flex items-center justify-between select-none z-[100] relative shadow-xs overflow-visible min-w-0 gap-2">
+      {/* Left: Brand & Project Name */}
+      <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-1.5">
+          {/* Brand Logo: Technical Flowsheet icon */}
+          <div className="w-7 h-7 rounded-lg bg-blue-600 flex items-center justify-center text-white shadow-sm font-bold text-xs tracking-tight shrink-0">
+            MF
+          </div>
+          <div className="flex flex-col">
+            <span className="text-xs font-black text-slate-900 tracking-tight leading-none">
+              MetalFlow
+            </span>
+            <span className="text-[9px] text-blue-600 font-semibold tracking-wider uppercase leading-tight">
+              Flowsheet Editor
+            </span>
+          </div>
+        </div>
+
+        <div className="h-5 w-px bg-slate-200 mx-0.5" />
+
+        {/* Project Name editable */}
+        <div className="flex items-center gap-1.5">
+          {isEditingName ? (
+            <input
+              type="text"
+              value={projectName}
+              autoFocus
+              onChange={(e) => onProjectNameChange(e.target.value)}
+              onBlur={() => setIsEditingName(false)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') setIsEditingName(false);
+              }}
+              className="text-xs font-semibold text-slate-800 bg-white border border-blue-500 rounded px-2 py-1 outline-none shadow-xs w-48"
+            />
+          ) : (
+            <button
+              onClick={() => setIsEditingName(true)}
+              className="text-xs font-semibold text-slate-800 hover:text-blue-600 hover:bg-slate-100 px-1.5 py-1 rounded transition-colors text-left max-w-[200px] truncate"
+              title="Haz clic para renombrar proyecto"
+            >
+              {projectName}
+            </button>
+          )}
+
+          {/* Autosave status indicator */}
+          <div className="hidden sm:flex items-center gap-1 text-[10px] text-emerald-600 font-medium bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-100 shrink-0">
+            <CheckCircle2 size={10} />
+            <span>Guardado auto</span>
+          </div>
+        </div>
+      </div>
+
+      {/* Center: Tools (Selection Mode, Undo/Redo, Zoom, Grid, Simulation, Text) */}
+      <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-lg border border-slate-200">
+        {/* Pointer vs Marquee Multi-Select Tool */}
+        <div className="flex items-center bg-white rounded border border-slate-200 p-0.5 shadow-2xs">
+          <button
+            onClick={() => onSetSelectionMode && onSetSelectionMode('pointer')}
+            className={`p-1.5 rounded transition-colors flex items-center gap-1 text-xs font-semibold ${
+              selectionMode === 'pointer'
+                ? 'bg-blue-600 text-white shadow-xs'
+                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+            }`}
+            title="Herramienta Puntero: Haz clic para seleccionar o desplazar el lienzo"
+          >
+            <MousePointer size={14} />
+            <span className="hidden lg:inline text-[11px]">Puntero</span>
+          </button>
+          <button
+            onClick={() => onSetSelectionMode && onSetSelectionMode('marquee')}
+            className={`p-1.5 rounded transition-colors flex items-center gap-1 text-xs font-semibold ${
+              selectionMode === 'marquee'
+                ? 'bg-blue-600 text-white shadow-xs'
+                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+            }`}
+            title="Seleccionar Varios: Arrastra un recuadro sobre varios equipos para seleccionarlos y moverlos todos a la vez"
+          >
+            <BoxSelect size={14} />
+            <span className="hidden lg:inline text-[11px]">Seleccionar Varios</span>
+          </button>
+        </div>
+
+        <div className="h-4 w-px bg-slate-300 mx-1" />
+
+        {/* Undo & Redo */}
+        <button
+          onClick={onUndo}
+          disabled={!canUndo}
+          className="p-1.5 rounded hover:bg-white text-slate-700 disabled:opacity-40 disabled:hover:bg-transparent transition-colors"
+          title="Deshacer (Ctrl + Z)"
+        >
+          <Undo size={14} />
+        </button>
+        <button
+          onClick={onRedo}
+          disabled={!canRedo}
+          className="p-1.5 rounded hover:bg-white text-slate-700 disabled:opacity-40 disabled:hover:bg-transparent transition-colors"
+          title="Rehacer (Ctrl + Y)"
+        >
+          <Redo size={14} />
+        </button>
+
+        <div className="h-4 w-px bg-slate-300 mx-1" />
+
+        {/* Zoom controls */}
+        <button
+          onClick={onZoomIn}
+          className="p-1.5 rounded hover:bg-white text-slate-700 transition-colors"
+          title="Acercar (+)"
+        >
+          <ZoomIn size={14} />
+        </button>
+        <button
+          onClick={onZoomOut}
+          className="p-1.5 rounded hover:bg-white text-slate-700 transition-colors"
+          title="Alejar (-)"
+        >
+          <ZoomOut size={14} />
+        </button>
+        <button
+          onClick={onFitView}
+          className="p-1.5 rounded hover:bg-white text-slate-700 transition-colors"
+          title="Ajustar a pantalla"
+        >
+          <Maximize2 size={14} />
+        </button>
+
+        <div className="h-4 w-px bg-slate-300 mx-1" />
+
+        {/* Grid & Snap */}
+        <button
+          onClick={onToggleGrid}
+          className={`p-1.5 rounded transition-colors ${
+            showGrid ? 'bg-white text-blue-600 shadow-xs font-semibold' : 'text-slate-600 hover:bg-white'
+          }`}
+          title={showGrid ? 'Ocultar cuadrícula' : 'Mostrar cuadrícula'}
+        >
+          <Grid size={14} />
+        </button>
+        <button
+          onClick={onToggleSnapToGrid}
+          className={`p-1.5 rounded transition-colors ${
+            snapToGrid ? 'bg-white text-blue-600 shadow-xs font-semibold' : 'text-slate-600 hover:bg-white'
+          }`}
+          title={snapToGrid ? 'Desactivar ajuste a cuadrícula' : 'Activar ajuste a cuadrícula'}
+        >
+          <Magnet size={14} />
+        </button>
+
+        <div className="h-4 w-px bg-slate-300 mx-1" />
+
+        {/* Add Text Annotation */}
+        <button
+          onClick={onAddTextNode}
+          className="p-1.5 rounded hover:bg-white text-slate-700 flex items-center gap-1 text-xs font-medium transition-colors"
+          title="Agregar anotación o etiqueta de texto"
+        >
+          <Type size={14} />
+          <span className="hidden xl:inline">Texto</span>
+        </button>
+
+        {/* Flow Simulation toggle */}
+        <button
+          onClick={onToggleSimulation}
+          className={`px-2 py-1 rounded flex items-center gap-1.5 text-xs font-medium transition-colors ${
+            isSimulating
+              ? 'bg-emerald-600 text-white shadow-xs'
+              : 'hover:bg-white text-slate-700'
+          }`}
+          title="Simular visualmente el flujo de pulpa en vivo"
+        >
+          <Activity size={13} className={isSimulating ? 'animate-pulse' : ''} />
+          <span className="hidden xl:inline">{isSimulating ? 'Flujo Activo' : 'Simular Flujo'}</span>
+        </button>
+
+        <div className="h-4 w-px bg-slate-300 mx-1" />
+
+        {/* Panels Visibility & Canvas Maximize */}
+        <div className="flex items-center gap-1 bg-slate-200/60 p-0.5 rounded-lg border border-slate-300/80">
+          {onToggleLeft && (
+            <button
+              onClick={onToggleLeft}
+              className={`p-1 rounded text-xs transition-all ${
+                isLeftCollapsed
+                  ? 'bg-blue-600 text-white shadow-xs'
+                  : 'text-slate-600 hover:bg-white'
+              }`}
+              title={isLeftCollapsed ? 'Mostrar Biblioteca de Equipos (Izquierda)' : 'Minimizar Biblioteca (Izquierda)'}
+            >
+              <PanelLeft size={14} />
+            </button>
+          )}
+
+          {onToggleMaximizeCanvas && (
+            <button
+              onClick={onToggleMaximizeCanvas}
+              className={`px-1.5 py-0.5 rounded text-[11px] font-semibold flex items-center gap-1 transition-all ${
+                isCanvasMaximized
+                  ? 'bg-blue-600 text-white shadow-xs'
+                  : 'text-slate-700 hover:bg-white'
+              }`}
+              title="Pantalla Completa de Lienzo: Minimiza ambos paneles laterales para maximizar el área de trabajo"
+            >
+              {isCanvasMaximized ? <Minimize2 size={12} /> : <Maximize2 size={12} />}
+              <span className="hidden xl:inline">{isCanvasMaximized ? 'Restaurar' : 'Pantalla Completa'}</span>
+            </button>
+          )}
+
+          {onToggleRight && (
+            <button
+              onClick={onToggleRight}
+              className={`p-1 rounded text-xs transition-all ${
+                isRightCollapsed
+                  ? 'bg-blue-600 text-white shadow-xs'
+                  : 'text-slate-600 hover:bg-white'
+              }`}
+              title={isRightCollapsed ? 'Mostrar Panel de Propiedades (Derecha)' : 'Minimizar Propiedades (Derecha)'}
+            >
+              <PanelRight size={14} />
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Right: Actions (Guardar, Biblioteca, Plantillas, Página, Exportar, Nuevo) */}
+      <div className="flex items-center gap-1.5 shrink-0">
+        {/* Quick Save to Library */}
+        {onQuickSave && (
+          <button
+            onClick={onQuickSave}
+            className="px-2.5 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors border border-emerald-300 shadow-xs"
+            title="Guardar flowsheet en la biblioteca de proyectos"
+          >
+            <Save size={14} />
+            <span className="hidden xl:inline">Guardar</span>
+          </button>
+        )}
+
+        {/* Project Library modal trigger */}
+        {onOpenLibrary && (
+          <button
+            onClick={onOpenLibrary}
+            className="px-2.5 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors border border-indigo-200"
+            title="Abrir tu biblioteca de flowsheets y proyectos guardados"
+          >
+            <FolderKanban size={14} />
+            <span className="hidden xl:inline">Biblioteca</span>
+          </button>
+        )}
+
+        {/* Plantillas modal trigger */}
+        <button
+          onClick={onOpenTemplates}
+          className="px-2.5 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors border border-blue-200"
+          title="Abrir galería de plantillas de plantas concentradoras"
+        >
+          <BookOpen size={14} />
+          <span className="hidden xl:inline">Plantillas</span>
+        </button>
+
+        {/* Page Configuration */}
+        <button
+          onClick={onOpenPageSettings}
+          className="p-1.5 text-slate-600 hover:bg-slate-100 rounded-lg transition-colors border border-slate-200"
+          title="Configuración de página y marco"
+        >
+          <Settings size={15} />
+        </button>
+
+        {/* Export dropdown */}
+        <div className="relative">
+          <button
+            onClick={() => setShowExportMenu(!showExportMenu)}
+            className="px-2.5 py-1.5 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors shadow-xs"
+          >
+            <Download size={13} />
+            <span>Exportar</span>
+            <ChevronDown size={13} />
+          </button>
+
+          {showExportMenu && (
+            <div
+              className="absolute right-0 mt-1 w-56 bg-white rounded-lg shadow-2xl border border-slate-200 py-1.5 z-[9999] text-xs animate-in fade-in duration-100"
+              onMouseLeave={() => setShowExportMenu(false)}
+            >
+              <div className="px-3 py-1 text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+                Formatos de Exportación
+              </div>
+              <button
+                onClick={() => {
+                  setShowExportMenu(false);
+                  onExport('png');
+                }}
+                className="w-full px-3 py-2 text-left hover:bg-slate-50 flex items-center gap-2.5 text-slate-700"
+              >
+                <Image size={15} className="text-blue-600" />
+                <div className="flex flex-col">
+                  <span className="font-semibold">Imagen PNG HD</span>
+                  <span className="text-[10px] text-slate-400">Alta resolución para informes</span>
+                </div>
+              </button>
+
+              <button
+                onClick={() => {
+                  setShowExportMenu(false);
+                  onExport('pptx');
+                }}
+                className="w-full px-3 py-2 text-left hover:bg-slate-50 flex items-center gap-2.5 text-slate-700"
+              >
+                <Presentation size={15} className="text-orange-600" />
+                <div className="flex flex-col">
+                  <span className="font-semibold">PowerPoint (.pptx)</span>
+                  <span className="text-[10px] text-slate-400">Diapositiva 16:9 con diagrama nítido</span>
+                </div>
+              </button>
+
+              <button
+                onClick={() => {
+                  setShowExportMenu(false);
+                  onExport('svg');
+                }}
+                className="w-full px-3 py-2 text-left hover:bg-slate-50 flex items-center gap-2.5 text-slate-700"
+              >
+                <Code size={15} className="text-indigo-600" />
+                <div className="flex flex-col">
+                  <span className="font-semibold">Vector SVG</span>
+                  <span className="text-[10px] text-slate-400">Gráfico vectorial escalable</span>
+                </div>
+              </button>
+
+              <button
+                onClick={() => {
+                  setShowExportMenu(false);
+                  onExport('pdf');
+                }}
+                className="w-full px-3 py-2 text-left hover:bg-slate-50 flex items-center gap-2.5 text-slate-700"
+              >
+                <FileText size={15} className="text-red-600" />
+                <div className="flex flex-col">
+                  <span className="font-semibold">Documento PDF</span>
+                  <span className="text-[10px] text-slate-400">Plano de ingeniería para impresión</span>
+                </div>
+              </button>
+
+              <div className="my-1 border-t border-slate-100" />
+
+              <div className="px-3 py-1 text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+                Proyecto MetalFlow
+              </div>
+              <button
+                onClick={() => {
+                  setShowExportMenu(false);
+                  onExport('json');
+                }}
+                className="w-full px-3 py-1.5 text-left hover:bg-slate-50 flex items-center gap-2 text-slate-700 font-medium"
+              >
+                <span>Descargar Proyecto (.json)</span>
+              </button>
+              <button
+                onClick={() => {
+                  setShowExportMenu(false);
+                  onImportJson();
+                }}
+                className="w-full px-3 py-1.5 text-left hover:bg-slate-50 flex items-center gap-2 text-slate-700 font-medium"
+              >
+                <span>Cargar Proyecto (.json)</span>
+              </button>
+            </div>
+          )}
+        </div>
+
+        {/* New Flowsheet */}
+        <button
+          onClick={onNewFlowsheet}
+          className="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-semibold flex items-center gap-1 transition-colors border border-slate-200"
+          title="Crear un nuevo diagrama en blanco"
+        >
+          <FilePlus size={14} />
+          <span>Nuevo</span>
+        </button>
+
+        <div className="h-5 w-px bg-slate-200" />
+
+        {/* Cloud Flowsheets Button */}
+        <button
+          onClick={() => {
+            if (user) {
+              onOpenProjects?.();
+            } else {
+              onOpenAuth?.();
+            }
+          }}
+          className="px-3 py-1.5 bg-blue-50 hover:bg-blue-100 border border-blue-200 text-blue-700 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
+          title="Ver o guardar tus flowsheets en la nube"
+        >
+          <Cloud size={14} className="text-blue-600" />
+          <span>Mis Flowsheets</span>
+          {user && (
+            <span className="px-1.5 py-0.2 bg-blue-600 text-white text-[10px] font-bold rounded-full">
+              Free
+            </span>
+          )}
+        </button>
+
+        {/* User Auth Profile / Login */}
+        {!user ? (
+          <button
+            onClick={onOpenAuth}
+            className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 shadow-2xs hover:shadow-xs transition-colors cursor-pointer"
+          >
+            <User size={13} />
+            <span>Iniciar Sesión</span>
+          </button>
+        ) : (
+          <div className="relative">
+            <button
+              onClick={() => setShowUserMenu(!showUserMenu)}
+              className="flex items-center gap-2 p-1 pr-2 rounded-lg hover:bg-slate-100 border border-slate-200 transition-colors cursor-pointer"
+            >
+              {user.avatarUrl ? (
+                <img
+                  src={user.avatarUrl}
+                  alt={user.name || user.email}
+                  className="w-6 h-6 rounded-full object-cover border border-slate-300"
+                />
+              ) : (
+                <div className="w-6 h-6 rounded-full bg-blue-600 text-white font-bold text-[10px] flex items-center justify-center">
+                  {(user.name || user.email || 'U').substring(0, 2).toUpperCase()}
+                </div>
+              )}
+              <span className="text-xs font-bold text-slate-800 max-w-[100px] truncate">
+                {user.name || user.email.split('@')[0]}
+              </span>
+              <ChevronDown size={13} className="text-slate-400" />
+            </button>
+
+            {showUserMenu && (
+              <div className="absolute right-0 top-full mt-2 w-64 bg-white border border-slate-200 rounded-xl shadow-xl z-50 p-2 animate-in fade-in">
+                <div className="px-3 py-2 border-b border-slate-100">
+                  <div className="font-bold text-xs text-slate-900 truncate">{user.name || 'Usuario MetalFlow'}</div>
+                  <div className="text-[11px] text-slate-500 truncate">{user.email}</div>
+                  <div className="mt-1.5 flex items-center justify-between">
+                    <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200">
+                      Plan Freemium (2 Flowsheets)
+                    </span>
+                  </div>
+                </div>
+
+                <div className="py-1">
+                  <button
+                    onClick={() => {
+                      setShowUserMenu(false);
+                      onOpenProjects?.();
+                    }}
+                    className="w-full px-3 py-2 text-left hover:bg-blue-50 text-slate-700 hover:text-blue-700 rounded-lg text-xs font-semibold flex items-center gap-2 transition-colors cursor-pointer"
+                  >
+                    <Cloud size={14} className="text-blue-600" />
+                    <span>Mis Proyectos en la Nube</span>
+                  </button>
+
+                  <button
+                    onClick={() => {
+                      setShowUserMenu(false);
+                      alert('MetalFlow Pro: Proyectos ilimitados, colaboración multi-usuario y exportación HD sin marcas de agua. ¡Pronto disponible!');
+                    }}
+                    className="w-full px-3 py-2 text-left hover:bg-amber-50 text-amber-800 rounded-lg text-xs font-semibold flex items-center gap-2 transition-colors cursor-pointer"
+                  >
+                    <Sparkles size={14} className="text-amber-600" />
+                    <span>Mejorar a Plan Pro</span>
+                  </button>
+                </div>
+
+                <div className="pt-1 border-t border-slate-100">
+                  <button
+                    onClick={() => {
+                      setShowUserMenu(false);
+                      signOut();
+                    }}
+                    className="w-full px-3 py-1.5 text-left hover:bg-red-50 text-red-600 rounded-lg text-xs font-semibold flex items-center gap-2 transition-colors cursor-pointer"
+                  >
+                    <LogOut size={13} />
+                    <span>Cerrar Sesión</span>
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    </header>
+  );
+};
