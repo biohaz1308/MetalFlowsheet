@@ -122,19 +122,32 @@ function FlowsheetEditor() {
         nodes: hasTitleBlock ? cleanedNodes : [...cleanedNodes, defaultTitleBlockNode],
       };
     }
-    // Default to the reference flowsheet from prompt
-    const refTemplate = FLOWSHEET_TEMPLATES[0];
-    const cleanedNodes = refTemplate.nodes.map((n) => ({
-      ...n,
-      data: {
-        ...(n.data as any),
-        fillColor: '#FFFFFF',
-      },
-    }));
+    // Default to a clean blank canvas with engineering TitleBlock
     return {
-      projectName: 'Flowsheet Molienda y Clasificación (SAG-Bolas-Ciclones)',
-      nodes: [...cleanedNodes, defaultTitleBlockNode],
-      edges: refTemplate.edges,
+      projectName: 'Nuevo Flowsheet de Planta',
+      nodes: [
+        {
+          id: `titleblock_${Date.now()}`,
+          type: 'titleblock',
+          position: { x: 500, y: 350 },
+          data: {
+            plantTitle: 'PLANTA CONCENTRADORA MINERA',
+            companyLogoText: 'METALFLOW',
+            projectName: 'Nuevo Flowsheet de Planta',
+            drawingType: 'FLOWSHEET PFD',
+            scale: 'S/E (ESQUEMÁTICO)',
+            drawingNumber: 'DWG-MET-001',
+            revision: 'Rev 0',
+            date: new Date().toLocaleDateString('es-ES'),
+            designedBy: 'Ing. Metalurgista',
+            approvedBy: 'Superintendencia Planta',
+            customFields: [{ id: 'f1', label: 'ÁREA', value: '3100 - Planta' }],
+            width: 340,
+            height: 180,
+          },
+        },
+      ],
+      edges: [],
     };
   }, []);
 
