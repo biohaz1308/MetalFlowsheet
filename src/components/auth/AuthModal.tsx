@@ -5,11 +5,11 @@ import { useAuth } from '../../context/AuthContext';
 interface AuthModalProps {
   isOpen: boolean;
   onClose: () => void;
+  isGated?: boolean;
 }
 
-export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
-  const { user, isConfigured, signInWithGoogle, signInWithEmail, signUpWithEmail, signInDemo, updateSupabaseConfig } =
-    useAuth();
+export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, isGated = false }) => {
+  const { user, signInWithGoogle, signInWithEmail, signUpWithEmail, signInDemo } = useAuth();
 
   const [mode, setMode] = useState<'signin' | 'signup'>('signin');
   const [email, setEmail] = useState('');
@@ -17,12 +17,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
-
-  // Custom Supabase configuration collapse
-  const [showConfig, setShowConfig] = useState(false);
-  const [customUrl, setCustomUrl] = useState('');
-  const [customKey, setCustomKey] = useState('');
-  const [configSuccess, setConfigSuccess] = useState(false);
 
   if (!isOpen) return null;
 
@@ -71,34 +65,33 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
     }
   };
 
-  const handleSaveConfig = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!customUrl || !customKey) return;
-    const ok = updateSupabaseConfig(customUrl, customKey);
-    if (ok) {
-      setConfigSuccess(true);
-      setTimeout(() => setConfigSuccess(false), 3000);
-    } else {
-      setErrorMsg('No se pudo inicializar Supabase con esas credenciales');
-    }
-  };
-
   const handleDemoLogin = () => {
     signInDemo();
     onClose();
   };
 
   return (
-    <div className="fixed inset-0 z-[200] flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 animate-in fade-in duration-200">
-      <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-md overflow-hidden flex flex-col max-h-[90vh]">
+    <div
+      className={`fixed inset-0 z-[250] flex items-center justify-center p-3 sm:p-4 animate-in fade-in duration-200 ${
+        isGated ? 'bg-slate-950/80 backdrop-blur-md' : 'bg-slate-900/60 backdrop-blur-xs'
+      }`}
+      onClick={(e) => {
+        if (!isGated && e.target === e.currentTarget) {
+          onClose();
+        }
+      }}
+    >
+      <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-md overflow-hidden flex flex-col max-h-[92vh]">
         {/* Header */}
-        <div className="bg-gradient-to-r from-slate-900 via-blue-950 to-slate-900 text-white p-5 relative">
-          <button
-            onClick={onClose}
-            className="absolute top-4 right-4 text-slate-400 hover:text-white p-1 rounded-lg hover:bg-white/10 transition-colors"
-          >
-            <X size={18} />
-          </button>
+        <div className="bg-gradient-to-r from-slate-900 via-blue-950 to-slate-900 text-white p-4 sm:p-5 relative">
+          {!isGated && (
+            <button
+              onClick={onClose}
+              className="absolute top-4 right-4 text-slate-400 hover:text-white p-1 rounded-lg hover:bg-white/10 transition-colors"
+            >
+              <X size={18} />
+            </button>
+          )}
 
           <div className="flex items-center gap-2 mb-1.5">
             <div className="w-7 h-7 rounded-lg bg-blue-600 flex items-center justify-center font-bold text-xs text-white">
@@ -110,11 +103,19 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
             </span>
           </div>
 
-          <h2 className="text-lg font-bold">
-            {user ? 'Tu Cuenta MetalFlow' : mode === 'signin' ? 'Iniciar Sesión' : 'Crear Cuenta'}
+          <h2 className="text-base sm:text-lg font-bold">
+            {isGated
+              ? 'Acceso a MetalFlow Cloud'
+              : user
+              ? 'Tu Cuenta MetalFlow'
+              : mode === 'signin'
+              ? 'Iniciar Sesión'
+              : 'Crear Cuenta'}
           </h2>
           <p className="text-xs text-slate-300 mt-1">
-            Guarda tus flowsheets en la nube y colabora con tu equipo.
+            {isGated
+              ? 'Inicia sesión con Google o regístrate gratis para comenzar a diseñar tus flowsheets.'
+              : 'Guarda tus flowsheets en la nube y colabora con tu equipo.'}
           </p>
         </div>
 
@@ -252,6 +253,18 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
                 </button>
               </p>
             )}
+          </div>
+
+          {/* Demo Button */}
+          <div className="pt-2 border-t border-slate-100">
+            <button
+              type="button"
+              onClick={handleDemoLogin}
+              className="w-full py-2 px-3 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+            >
+              <Sparkles size={14} className="text-amber-600" />
+              <span>Probar Modo Demo (2 Flowsheets de Prueba)</span>
+            </button>
           </div>
         </div>
       </div>

@@ -36,6 +36,7 @@ import { PageSettingsModal } from './components/modals/PageSettingsModal';
 import { PortEditorModal } from './components/modals/PortEditorModal';
 import { ProjectLibraryModal } from './components/modals/ProjectLibraryModal';
 import { AuthModal } from './components/auth/AuthModal';
+import { useAuth } from './context/AuthContext';
 import { MyProjectsModal } from './components/modals/MyProjectsModal';
 import { SavedFlowsheet } from './services/flowsheetService';
 import { DraggableCommentsDialog } from './components/common/DraggableCommentsDialog';
@@ -101,6 +102,7 @@ const edgeTypes = {
 };
 
 function FlowsheetEditor() {
+  const { user, isLoading } = useAuth();
   const reactFlowWrapper = useRef<HTMLDivElement>(null);
   const { screenToFlowPosition, fitView, zoomIn, zoomOut } = useReactFlow();
 
@@ -191,9 +193,19 @@ function FlowsheetEditor() {
     comments: LineComment[];
   } | null>(null);
 
-  // Sidebar Collapse states (Full Screen Canvas Mode)
-  const [isLeftCollapsed, setIsLeftCollapsed] = useState<boolean>(false);
-  const [isRightCollapsed, setIsRightCollapsed] = useState<boolean>(false);
+  // Sidebar Collapse states (Full Screen Canvas Mode, responsive default for iPad/tablets/mobile)
+  const [isLeftCollapsed, setIsLeftCollapsed] = useState<boolean>(() => {
+    if (typeof window !== 'undefined') {
+      return window.innerWidth < 1024;
+    }
+    return false;
+  });
+  const [isRightCollapsed, setIsRightCollapsed] = useState<boolean>(() => {
+    if (typeof window !== 'undefined') {
+      return window.innerWidth < 1280;
+    }
+    return false;
+  });
 
   // Left Panel Width state (resizable with drag)
   const [leftPanelWidth, setLeftPanelWidth] = useState<number>(() => {
@@ -2264,9 +2276,10 @@ function FlowsheetEditor() {
         onNewFlowsheet={handleNewFlowsheet}
       />
 
-      {/* Cloud Auth & Google Sign-In Modal */}
+      {/* Cloud Auth & Google Sign-In Modal (Gated when not authenticated) */}
       <AuthModal
-        isOpen={isAuthModalOpen}
+        isOpen={isAuthModalOpen || (!user && !isLoading)}
+        isGated={!user && !isLoading}
         onClose={() => setIsAuthModalOpen(false)}
       />
 
