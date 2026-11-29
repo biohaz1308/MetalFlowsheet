@@ -863,72 +863,72 @@ export const EquipmentLibrary: React.FC<EquipmentLibraryProps> = ({
   ];
 
   return (
-    <div className="w-84 bg-white border-r border-slate-200 flex flex-col h-full select-none shadow-sm">
-      {/* Tab Switcher */}
-      <div className="flex border-b border-slate-200 bg-slate-100 p-1 gap-1">
+    <div className="w-full bg-white flex flex-col h-full select-none shadow-sm">
+      {/* Tab Switcher: 5 equal columns with compact layout so all tabs (including Cajetines) are 100% visible */}
+      <div className="grid grid-cols-5 border-b border-slate-200 bg-slate-100 p-1 gap-1 shrink-0">
         <button
           onClick={() => setActiveTab('equipment')}
-          className={`flex-1 py-1 px-1.5 text-[11px] font-semibold rounded flex items-center justify-center gap-1 transition-colors ${
+          className={`py-1.5 px-0.5 text-[10.5px] font-semibold rounded flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1 transition-colors ${
             activeTab === 'equipment'
               ? 'bg-white text-blue-700 shadow-xs border border-slate-200'
               : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/50'
           }`}
-          title="Biblioteca de Equipos"
+          title="Biblioteca de Equipos Metalúrgicos"
         >
-          <Cog size={12} />
-          <span>Equipos</span>
+          <Cog size={13} className="shrink-0" />
+          <span className="truncate">Equipos</span>
         </button>
 
         <button
           onClick={() => setActiveTab('lines')}
-          className={`flex-1 py-1 px-1.5 text-[11px] font-semibold rounded flex items-center justify-center gap-1 transition-colors ${
+          className={`py-1.5 px-0.5 text-[10.5px] font-semibold rounded flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1 transition-colors ${
             activeTab === 'lines'
               ? 'bg-white text-blue-700 shadow-xs border border-slate-200'
               : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/50'
           }`}
           title="Líneas y Corrientes de Proceso"
         >
-          <Waypoints size={12} />
-          <span>Líneas</span>
+          <Waypoints size={13} className="shrink-0" />
+          <span className="truncate">Líneas</span>
         </button>
 
         <button
           onClick={() => setActiveTab('shapes')}
-          className={`flex-1 py-1 px-1.5 text-[11px] font-semibold rounded flex items-center justify-center gap-1 transition-colors ${
+          className={`py-1.5 px-0.5 text-[10.5px] font-semibold rounded flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1 transition-colors ${
             activeTab === 'shapes'
               ? 'bg-white text-blue-700 shadow-xs border border-slate-200'
               : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/50'
           }`}
           title="Formas y Símbolos de Diagrama"
         >
-          <Shapes size={12} />
-          <span>Formas</span>
+          <Shapes size={13} className="shrink-0" />
+          <span className="truncate">Formas</span>
         </button>
 
         <button
           onClick={() => setActiveTab('images')}
-          className={`flex-1 py-1 px-1 text-[11px] font-semibold rounded flex items-center justify-center gap-1 transition-colors ${
+          className={`py-1.5 px-0.5 text-[10.5px] font-semibold rounded flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1 transition-colors ${
             activeTab === 'images'
               ? 'bg-white text-blue-700 shadow-xs border border-slate-200'
               : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/50'
           }`}
           title="Subir y Adjuntar Imágenes"
         >
-          <ImageIcon size={12} />
-          <span>Imágenes</span>
+          <ImageIcon size={13} className="shrink-0" />
+          <span className="truncate">Imágenes</span>
         </button>
 
         <button
           onClick={() => setActiveTab('tables')}
-          className={`flex-1 py-1 px-1 text-[11px] font-semibold rounded flex items-center justify-center gap-1 transition-colors ${
+          className={`py-1.5 px-0.5 text-[10.5px] font-semibold rounded flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1 transition-colors ${
             activeTab === 'tables'
               ? 'bg-white text-blue-700 shadow-xs border border-slate-200'
               : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/50'
           }`}
           title="Cajetines y Tablas Tipo Excel con Fórmulas"
         >
-          <TableIcon size={12} />
-          <span>Cajetines</span>
+          <TableIcon size={13} className="shrink-0" />
+          <span className="truncate">Cajetines</span>
         </button>
       </div>
 

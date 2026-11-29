@@ -1922,16 +1922,22 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                       Destino en: <strong className="text-slate-700">{((targetNode?.data as any)?.label) || targetNode?.id}</strong>
                     </span>
                     <select
-                      value={edge.targetHandle || ''}
-                      onChange={(e) => onUpdateEdgeData(edge.id, { targetHandle: e.target.value })}
-                      className="w-full bg-white border border-slate-300 rounded px-2.5 py-1.5 text-xs text-slate-800 outline-none focus:border-blue-500"
+                      value={edge.targetHandle?.replace(/-source$/, '')?.replace(/-target$/, '') || edge.targetHandle || ''}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        onUpdateEdgeData(edge.id, { targetHandle: val || null });
+                      }}
+                      className="w-full bg-white border border-slate-300 rounded px-2.5 py-1.5 text-xs text-slate-800 outline-none focus:border-blue-500 font-medium"
                     >
                       <option value="">(Automático / Boquilla por defecto)</option>
-                      {targetPorts.map((p) => (
-                        <option key={p.id} value={p.id}>
-                          {p.name} {p.type === 'target' ? '↓ (Entrada)' : p.type === 'source' ? '↑ (Salida)' : ''}
-                        </option>
-                      ))}
+                      {targetPorts.map((p) => {
+                        const baseId = p.id.replace(/-source$/, '').replace(/-target$/, '');
+                        return (
+                          <option key={baseId} value={baseId}>
+                            {p.name} {p.type === 'target' ? '↓ (Entrada)' : p.type === 'source' ? '↑ (Salida)' : ''}
+                          </option>
+                        );
+                      })}
                     </select>
                   </div>
                 )}
@@ -1942,16 +1948,22 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                       Origen desde: <strong className="text-slate-700">{((sourceNode?.data as any)?.label) || sourceNode?.id}</strong>
                     </span>
                     <select
-                      value={edge.sourceHandle || ''}
-                      onChange={(e) => onUpdateEdgeData(edge.id, { sourceHandle: e.target.value })}
-                      className="w-full bg-white border border-slate-300 rounded px-2.5 py-1.5 text-xs text-slate-800 outline-none focus:border-blue-500"
+                      value={edge.sourceHandle?.replace(/-source$/, '')?.replace(/-target$/, '') || edge.sourceHandle || ''}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        onUpdateEdgeData(edge.id, { sourceHandle: val || null });
+                      }}
+                      className="w-full bg-white border border-slate-300 rounded px-2.5 py-1.5 text-xs text-slate-800 outline-none focus:border-blue-500 font-medium"
                     >
                       <option value="">(Automático / Boquilla por defecto)</option>
-                      {sourcePorts.map((p) => (
-                        <option key={p.id} value={p.id}>
-                          {p.name} {p.type === 'source' ? '↑ (Salida)' : p.type === 'target' ? '↓ (Entrada)' : ''}
-                        </option>
-                      ))}
+                      {sourcePorts.map((p) => {
+                        const baseId = p.id.replace(/-source$/, '').replace(/-target$/, '');
+                        return (
+                          <option key={baseId} value={baseId}>
+                            {p.name} {p.type === 'source' ? '↑ (Salida)' : p.type === 'target' ? '↓ (Entrada)' : ''}
+                          </option>
+                        );
+                      })}
                     </select>
                   </div>
                 )}

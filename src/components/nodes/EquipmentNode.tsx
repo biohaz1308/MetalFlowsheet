@@ -280,12 +280,9 @@ export const EquipmentNode: React.FC<NodeProps> = memo(({ id, data, selected }) 
           const leftPx = contentLeft + (xPct / 100) * contentW;
           const topPx = contentTop + (yPct / 100) * contentH;
 
-          const handleId =
-            port.id.endsWith('-target') || port.id.endsWith('-source')
-              ? port.id
-              : port.type === 'source'
-              ? `${port.id}-source`
-              : `${port.id}-target`;
+          const baseId = port.id.replace(/-source$/, '').replace(/-target$/, '');
+          const legacySourceId = `${baseId}-source`;
+          const legacyTargetId = `${baseId}-target`;
 
           const portLabel =
             port.type === 'source'
@@ -294,25 +291,67 @@ export const EquipmentNode: React.FC<NodeProps> = memo(({ id, data, selected }) 
               ? `${port.name} (Entrada)`
               : `${port.name} (Entrada / Salida)`;
 
+          const commonStyle: React.CSSProperties = {
+            position: 'absolute',
+            left: `${leftPx}px`,
+            top: `${topPx}px`,
+            bottom: 'auto',
+            right: 'auto',
+            transform: 'translate(-50%, -50%)',
+          };
+
           return (
-            <Handle
-              key={port.id}
-              id={handleId}
-              type={port.type === 'source' ? 'source' : 'target'}
-              position={handlePos}
-              isConnectable={true}
-              style={{
-                position: 'absolute',
-                left: `${leftPx}px`,
-                top: `${topPx}px`,
-                bottom: 'auto',
-                right: 'auto',
-                transform: 'translate(-50%, -50%)',
-              }}
-              onMouseEnter={() => setHoveredPort(portLabel)}
-              onMouseLeave={() => setHoveredPort(null)}
-              title={portLabel}
-            />
+            <React.Fragment key={port.id}>
+              {/* Dual Universal Handles for baseId: registered as both source and target */}
+              {/* 1. Source Handle (handles edges where this nozzle is the origin) */}
+              <Handle
+                id={baseId}
+                type="source"
+                position={handlePos}
+                isConnectable={true}
+                isConnectableStart={true}
+                isConnectableEnd={true}
+                style={commonStyle}
+                onMouseEnter={() => setHoveredPort(portLabel)}
+                onMouseLeave={() => setHoveredPort(null)}
+                title={portLabel}
+              />
+              {/* 2. Target Handle (handles edges where this nozzle is the destination) */}
+              <Handle
+                id={baseId}
+                type="target"
+                position={handlePos}
+                isConnectable={true}
+                isConnectableStart={true}
+                isConnectableEnd={true}
+                style={{
+                  ...commonStyle,
+                  pointerEvents: port.type === 'target' ? 'all' : 'none',
+                }}
+                onMouseEnter={() => setHoveredPort(portLabel)}
+                onMouseLeave={() => setHoveredPort(null)}
+                title={portLabel}
+              />
+              {/* Backward-compatibility alias handles for existing projects and templates */}
+              <Handle
+                id={legacySourceId}
+                type="source"
+                position={handlePos}
+                isConnectable={true}
+                isConnectableStart={true}
+                isConnectableEnd={true}
+                style={{ ...commonStyle, pointerEvents: 'none', opacity: 0 }}
+              />
+              <Handle
+                id={legacyTargetId}
+                type="target"
+                position={handlePos}
+                isConnectable={true}
+                isConnectableStart={true}
+                isConnectableEnd={true}
+                style={{ ...commonStyle, pointerEvents: 'none', opacity: 0 }}
+              />
+            </React.Fragment>
           );
         });
       })()}

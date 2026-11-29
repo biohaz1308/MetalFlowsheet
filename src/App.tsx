@@ -569,12 +569,7 @@ function FlowsheetEditor() {
           });
 
           if (closestPort) {
-            targetHandleId =
-              closestPort.id.endsWith('-target') || closestPort.id.endsWith('-source')
-                ? closestPort.id
-                : closestPort.type === 'source'
-                ? `${closestPort.id}-source`
-                : `${closestPort.id}-target`;
+            targetHandleId = closestPort.id.replace(/-source$/, '').replace(/-target$/, '');
           }
         }
       } else if (targetNode.type === 'shape' || targetNode.type === 'image') {
