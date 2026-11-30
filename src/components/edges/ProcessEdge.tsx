@@ -452,11 +452,9 @@ export const ProcessEdge: React.FC<EdgeProps> = memo(({
             }}
             onMouseDown={handleWaypointMouseDown}
             onDoubleClick={handleResetWaypoint}
-            className="nodrag nopan w-5 h-5 rounded-full bg-blue-600 border-2 border-white shadow-lg cursor-grab active:cursor-grabbing hover:scale-125 hover:bg-blue-700 transition-all flex items-center justify-center text-white"
+            className="nodrag nopan w-[7px] h-[7px] rounded-full bg-blue-600 border-[1.5px] border-white shadow-xs cursor-grab active:cursor-grabbing hover:scale-150 hover:bg-blue-700 transition-all relative before:absolute before:-inset-2.5 before:content-['']"
             title="Punto de inflexión de la corriente: Arrastra para modificar por dónde pasa la línea (Doble clic para restablecer)"
-          >
-            <Move size={10} className="pointer-events-none" />
-          </div>
+          />
         </EdgeLabelRenderer>
       )}
 

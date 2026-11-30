@@ -73,21 +73,21 @@
   border-color: #059669 !important;
 }
 
-/* Edge reconnection handles (React Flow Edge Updater) */
+/* Edge reconnection handles (React Flow Edge Updater) - sized 7px to match node handles */
 .react-flow__edgeupdater {
   cursor: grab !important;
-  fill: #3b82f6 !important;
+  fill: #2563eb !important;
   stroke: #ffffff !important;
-  stroke-width: 2px !important;
-  r: 7 !important;
+  stroke-width: 1.5px !important;
+  r: 3.5 !important;
   transition: r 0.15s ease-in-out, fill 0.15s ease-in-out;
-  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.25));
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.2));
 }
 
 .react-flow__edgeupdater:hover {
   cursor: grabbing !important;
   fill: #1d4ed8 !important;
-  r: 9 !important;
+  r: 5 !important;
 }
 
 .react-flow__edge-path {
