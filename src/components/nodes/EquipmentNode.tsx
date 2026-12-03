@@ -1,5 +1,5 @@
 import React, { memo, useState, useRef, useEffect } from 'react';
-import { Handle, Position, NodeProps, NodeResizer } from '@xyflow/react';
+import { Handle, Position, NodeProps, NodeResizer, useUpdateNodeInternals } from '@xyflow/react';
 import { EquipmentNodeData } from '../../types/equipment';
 import { EQUIPMENT_CATALOG } from '../../data/equipmentCatalog';
 import { GripHorizontal } from 'lucide-react';
@@ -7,6 +7,7 @@ import { GripHorizontal } from 'lucide-react';
 export const EquipmentNode: React.FC<NodeProps> = memo(({ id, data, selected }) => {
   const nodeData = data as unknown as EquipmentNodeData;
   const [hoveredPort, setHoveredPort] = useState<string | null>(null);
+  const updateNodeInternals = useUpdateNodeInternals();
 
   // Find equipment definition from catalog
   const equipmentDef = EQUIPMENT_CATALOG.find((eq) => eq.id === nodeData.equipmentId);
@@ -21,6 +22,10 @@ export const EquipmentNode: React.FC<NodeProps> = memo(({ id, data, selected }) 
     const h = nodeData.specs?.height ? parseInt(nodeData.specs.height) : (equipmentDef?.defaultHeight ?? 100);
     setDimensions({ width: w, height: h });
   }, [nodeData.specs?.width, nodeData.specs?.height, equipmentDef?.defaultWidth, equipmentDef?.defaultHeight]);
+
+  useEffect(() => {
+    updateNodeInternals(id);
+  }, [id, dimensions.width, dimensions.height, nodeData.flipX, nodeData.flipY, ports.length, updateNodeInternals]);
 
   const width = dimensions.width;
   const height = dimensions.height;
@@ -242,6 +247,8 @@ export const EquipmentNode: React.FC<NodeProps> = memo(({ id, data, selected }) 
 
         const targetAspect = hasCustomImage
           ? (imgAspect || 460 / 380)
+          : equipmentDef?.stretchable
+          ? null
           : equipmentDef
           ? (equipmentDef.defaultWidth / equipmentDef.defaultHeight)
           : (width / height);

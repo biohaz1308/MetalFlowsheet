@@ -2,7 +2,7 @@ import { toPng, toSvg } from 'html-to-image';
 import { jsPDF } from 'jspdf';
 import pptxgen from 'pptxgenjs';
 import { Node, Edge } from '@xyflow/react';
-import { EquipmentNodeData, ProcessEdgeData } from '../types/equipment';
+import { EquipmentNodeData, ProcessEdgeData, FlowsheetLayer, MassBalanceState } from '../types/equipment';
 
 export interface ProjectData {
   version: string;
@@ -10,6 +10,8 @@ export interface ProjectData {
   updatedAt: string;
   nodes: Node[];
   edges: Edge[];
+  layers?: FlowsheetLayer[];
+  massBalance?: MassBalanceState;
   pageSettings?: {
     pageSize: 'A4' | 'A3' | 'Letter' | '16:9';
     orientation: 'landscape' | 'portrait';
@@ -29,9 +31,10 @@ export async function exportToPng(
     backgroundColor: transparent ? undefined : '#ffffff',
     pixelRatio,
     filter: (node) => {
-      // Don't render UI controls or minimap in the exported diagram
+      // Don't render UI controls, minimap, or floating panels in the exported diagram
       if (node.classList?.contains('react-flow__panel')) return false;
       if (node.classList?.contains('react-flow__controls')) return false;
+      if (node.classList?.contains('metalflow-no-export')) return false;
       return true;
     },
   });
@@ -54,6 +57,7 @@ export async function exportToSvg(
     filter: (node) => {
       if (node.classList?.contains('react-flow__panel')) return false;
       if (node.classList?.contains('react-flow__controls')) return false;
+      if (node.classList?.contains('metalflow-no-export')) return false;
       return true;
     },
   });
@@ -77,6 +81,7 @@ export async function exportToPdf(
     pixelRatio: 2,
     filter: (node) => {
       if (node.classList?.contains('react-flow__panel')) return false;
+      if (node.classList?.contains('metalflow-no-export')) return false;
       return true;
     },
   });
@@ -150,6 +155,7 @@ export async function exportToPptx(
     filter: (node) => {
       if (node.classList?.contains('react-flow__panel')) return false;
       if (node.classList?.contains('react-flow__controls')) return false;
+      if (node.classList?.contains('metalflow-no-export')) return false;
       return true;
     },
   });

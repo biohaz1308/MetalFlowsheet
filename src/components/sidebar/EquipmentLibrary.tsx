@@ -40,6 +40,7 @@ import {
   Calculator,
   Paintbrush,
   Type,
+  Flame,
 } from 'lucide-react';
 import { CATEGORIES, EQUIPMENT_CATALOG, STREAM_TYPES } from '../../data/equipmentCatalog';
 import { EquipmentCategory, EquipmentDefinition, ShapeType, StreamType } from '../../types/equipment';
@@ -172,6 +173,8 @@ export const EquipmentLibrary: React.FC<EquipmentLibraryProps> = ({
     espesamiento: true,
     relaves: true,
     bombeo: true,
+    transporte: true,
+    refineria: true,
   });
 
   const toggleCategory = (catId: string) => {
@@ -199,6 +202,7 @@ export const EquipmentLibrary: React.FC<EquipmentLibraryProps> = ({
       case 'Database': return <Database {...props} />;
       case 'Wrench': return <Wrench {...props} />;
       case 'Gauge': return <Gauge {...props} />;
+      case 'Flame': return <Flame {...props} />;
       default: return <PlusSquare {...props} />;
     }
   };

@@ -14,7 +14,81 @@ export type EquipmentCategory =
   | 'almacenamiento'
   | 'auxiliares'
   | 'instrumentacion'
+  | 'refineria'
   | 'personalizados';
+
+export interface FlowsheetLayer {
+  id: string;
+  name: string;
+  color: string;
+  visible: boolean;
+  locked: boolean;
+  isBase?: boolean;
+  description?: string;
+}
+
+export const DEFAULT_LAYERS: FlowsheetLayer[] = [
+  {
+    id: 'layer_base',
+    name: 'Flowsheet Base (Proceso)',
+    color: '#1E40AF',
+    visible: true,
+    locked: false,
+    isBase: true,
+    description: 'Equipos principales y líneas de mineral/pulpa del proceso',
+  },
+  {
+    id: 'layer_reagents',
+    name: 'Reactivos y Agua',
+    color: '#7C3AED',
+    visible: true,
+    locked: false,
+    description: 'Puntos de adición de reactivos, cal, colectores y agua',
+  },
+  {
+    id: 'layer_instrumentation',
+    name: 'Instrumentación y Aire',
+    color: '#0891B2',
+    visible: true,
+    locked: false,
+    description: 'Instrumentación P&ID, válvulas de control y adición de aire',
+  },
+  {
+    id: 'layer_electrical',
+    name: 'Electricidad y Potencia',
+    color: '#D97706',
+    visible: true,
+    locked: false,
+    description: 'Puntos eléctricos, motores, tableros MCC y variadores',
+  },
+  {
+    id: 'layer_sensors',
+    name: 'Sensores y Desgaste',
+    color: '#DC2626',
+    visible: true,
+    locked: false,
+    description: 'Sensores de desgaste, vibración, temperatura, pH y nivel',
+  },
+];
+
+export interface StreamBalanceInput {
+  tms?: number | null; // Tonelaje seco (t/h)
+  solidsPct?: number | null; // % Sólidos (0 - 100)
+  waterFlow?: number | null; // Flujo de agua (m3/h)
+  sg?: number | null; // Gravedad específica de sólidos (ej. 2.7)
+  grade?: number | null; // Ley de metal principal (ej. % Cu o g/t Au)
+  streamRole?: 'auto' | 'slurry' | 'dry' | 'water' | 'reagent';
+  notes?: string;
+}
+
+export interface MassBalanceState {
+  metalName: string; // e.g. "Cu (%)" or "Au (g/t)"
+  metalUnit: '%' | 'g/t';
+  defaultSg: number; // e.g. 2.7
+  operatingHoursPerDay: number; // e.g. 24
+  streams: Record<string, StreamBalanceInput>; // edgeId -> user inputs
+  nodeSplits?: Record<string, Record<string, number>>; // nodeId -> { edgeId: solidSplitPct }
+}
 
 export interface CategoryInfo {
   id: EquipmentCategory;
@@ -57,6 +131,7 @@ export interface EquipmentDefinition {
   svgSymbol: (props: RenderSvgProps) => React.ReactNode;
   defaultSpecs?: Record<string, string>;
   customSvg?: string;
+  stretchable?: 'horizontal' | 'vertical' | 'both';
 }
 
 export type StreamType =
@@ -108,6 +183,7 @@ export interface EquipmentNodeData {
   specs: Record<string, string>;
   customPorts?: PortDefinition[];
   customSvg?: string;
+  layerId?: string;
 }
 
 export interface AnnotationNodeData {
@@ -276,4 +352,5 @@ export interface ProcessEdgeData {
   labelOffsetY?: number;
   customCenterX?: number;
   customCenterY?: number;
+  layerId?: string;
 }

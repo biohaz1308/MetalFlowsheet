@@ -42,6 +42,9 @@ import { SavedFlowsheet } from './services/flowsheetService';
 import { DraggableCommentsDialog } from './components/common/DraggableCommentsDialog';
 import { ContextMenu } from './components/common/ContextMenu';
 import { TitleBlockNode } from './components/nodes/TitleBlockNode';
+import { LayersPanel } from './components/canvas/LayersPanel';
+import { MassBalanceView } from './components/balance/MassBalanceView';
+import { solveMassBalance } from './utils/massBalanceSolver';
 import { FLOWSHEET_TEMPLATES, FlowsheetTemplate } from './data/templates';
 import { EQUIPMENT_CATALOG, STREAM_TYPES } from './data/equipmentCatalog';
 import {
@@ -53,6 +56,9 @@ import {
   LineComment,
   PortDefinition,
   StreamType,
+  FlowsheetLayer,
+  DEFAULT_LAYERS,
+  MassBalanceState,
 } from './types/equipment';
 import {
   exportToPng,
@@ -179,6 +185,49 @@ function FlowsheetEditor() {
   const [isPageSettingsOpen, setIsPageSettingsOpen] = useState<boolean>(false);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState<boolean>(false);
   const [isMyProjectsModalOpen, setIsMyProjectsModalOpen] = useState<boolean>(false);
+  const [isLayersOpen, setIsLayersOpen] = useState<boolean>(false);
+
+  // Active Workspace: Flowsheet Editor vs Mass & Water Balance Tab (also supports ?view=balance standalone window)
+  const isStandaloneBalanceWindow = useMemo(() => {
+    if (typeof window === 'undefined') return false;
+    return new URLSearchParams(window.location.search).get('view') === 'balance';
+  }, []);
+  const [activeWorkspace, setActiveWorkspace] = useState<'flowsheet' | 'balance'>(() =>
+    isStandaloneBalanceWindow ? 'balance' : 'flowsheet'
+  );
+
+  // CAD-Style Flowsheet Layers State
+  const [layers, setLayers] = useState<FlowsheetLayer[]>(() => {
+    const savedLayers = (initialProject as any)?.layers;
+    if (Array.isArray(savedLayers) && savedLayers.length > 0) {
+      return savedLayers;
+    }
+    return DEFAULT_LAYERS;
+  });
+  const [activeLayerId, setActiveLayerId] = useState<string>('layer_base');
+
+  // Mass & Water Balance State
+  const [massBalance, setMassBalance] = useState<MassBalanceState>(() => {
+    const savedBal = (initialProject as any)?.massBalance;
+    if (savedBal && typeof savedBal === 'object') {
+      return {
+        metalName: savedBal.metalName || 'Cu',
+        metalUnit: savedBal.metalUnit || '%',
+        defaultSg: savedBal.defaultSg || 2.7,
+        operatingHoursPerDay: savedBal.operatingHoursPerDay || 24,
+        streams: savedBal.streams || {},
+        nodeSplits: savedBal.nodeSplits || {},
+      };
+    }
+    return {
+      metalName: 'Cu',
+      metalUnit: '%',
+      defaultSg: 2.7,
+      operatingHoursPerDay: 24,
+      streams: {},
+      nodeSplits: {},
+    };
+  });
   const [portEditorState, setPortEditorState] = useState<{
     equipment: EquipmentDefinition | null;
     targetNodeId?: string | null;
@@ -424,23 +473,171 @@ function FlowsheetEditor() {
     [takeSnapshot, setNodes, setEdges, fitView]
   );
 
-  // Autosave to localStorage
+  // Autosave to localStorage (includes layers & massBalance for cross-tab sync)
   useEffect(() => {
     const timeout = setTimeout(() => {
       const projectData: ProjectData = {
-        version: '1.0.0',
+        version: '1.1.0',
         projectName,
         updatedAt: new Date().toISOString(),
         nodes,
         edges,
+        layers,
+        massBalance,
         pageSettings: { pageSize, orientation },
       };
       saveCurrentProject(projectData);
       setLastSavedTime(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
-    }, 1500);
+    }, 800);
 
     return () => clearTimeout(timeout);
-  }, [nodes, edges, projectName, pageSize, orientation]);
+  }, [nodes, edges, projectName, pageSize, orientation, layers, massBalance]);
+
+  // Cross-tab live synchronization when Balance window is open in a separate browser tab
+  useEffect(() => {
+    const onStorage = (ev: StorageEvent) => {
+      if (ev.key === 'metalflow_active_project' && ev.newValue) {
+        try {
+          const parsed = JSON.parse(ev.newValue);
+          if (parsed) {
+            if (isStandaloneBalanceWindow) {
+              if (Array.isArray(parsed.nodes)) setNodes(parsed.nodes);
+              if (Array.isArray(parsed.edges)) setEdges(parsed.edges);
+              if (parsed.projectName) setProjectName(parsed.projectName);
+            } else if (parsed.massBalance) {
+              setMassBalance(parsed.massBalance);
+            }
+          }
+        } catch {}
+      }
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, [isStandaloneBalanceWindow, setNodes, setEdges]);
+
+  // Layer management handlers
+  const handleToggleLayerVisibility = useCallback((layerId: string) => {
+    setLayers((prev) =>
+      prev.map((l) => (l.id === layerId ? { ...l, visible: !l.visible } : l))
+    );
+  }, []);
+
+  const handleToggleLayerLock = useCallback((layerId: string) => {
+    setLayers((prev) =>
+      prev.map((l) => (l.id === layerId ? { ...l, locked: !l.locked } : l))
+    );
+  }, []);
+
+  const handleFocusBasePlusLayer = useCallback((layerId: string) => {
+    setLayers((prev) =>
+      prev.map((l) => ({
+        ...l,
+        visible: l.isBase || l.id === layerId,
+      }))
+    );
+    setActiveLayerId(layerId);
+  }, []);
+
+  const handleShowAllLayers = useCallback(() => {
+    setLayers((prev) => prev.map((l) => ({ ...l, visible: true })));
+  }, []);
+
+  const handleAddLayer = useCallback((name: string, color: string, description?: string) => {
+    const id = `layer_${Date.now()}`;
+    const newLayer: FlowsheetLayer = {
+      id,
+      name,
+      color,
+      visible: true,
+      locked: false,
+      description,
+    };
+    setLayers((prev) => [...prev, newLayer]);
+    setActiveLayerId(id);
+  }, []);
+
+  const handleDeleteLayer = useCallback(
+    (layerId: string) => {
+      setLayers((prev) => prev.filter((l) => l.id !== layerId || l.isBase));
+      setNodes((nds) =>
+        nds.map((n) =>
+          (n.data as any)?.layerId === layerId
+            ? { ...n, data: { ...(n.data as any), layerId: 'layer_base' } }
+            : n
+        )
+      );
+      setEdges((eds) =>
+        eds.map((e) =>
+          (e.data as any)?.layerId === layerId
+            ? { ...e, data: { ...(e.data as any), layerId: 'layer_base' } }
+            : e
+        )
+      );
+      if (activeLayerId === layerId) {
+        setActiveLayerId('layer_base');
+      }
+    },
+    [activeLayerId, setNodes, setEdges]
+  );
+
+  const handleRenameLayer = useCallback((layerId: string, newName: string) => {
+    setLayers((prev) =>
+      prev.map((l) => (l.id === layerId ? { ...l, name: newName } : l))
+    );
+  }, []);
+
+  // Compute ReactFlow visible/locked nodes and edges from active layers
+  const layerMap = useMemo(() => {
+    const map = new Map<string, FlowsheetLayer>();
+    layers.forEach((l) => map.set(l.id, l));
+    return map;
+  }, [layers]);
+
+  const renderedNodes = useMemo(() => {
+    return nodes.map((n) => {
+      if (n.type === 'titleblock') return n;
+      const lid = (n.data as any)?.layerId || 'layer_base';
+      const layer = layerMap.get(lid);
+      const isHidden = layer ? !layer.visible : false;
+      const isLocked = layer ? layer.locked : false;
+      return {
+        ...n,
+        hidden: isHidden,
+        draggable: !isLocked,
+        selectable: !isLocked,
+      };
+    });
+  }, [nodes, layerMap]);
+
+  const renderedEdges = useMemo(() => {
+    const hiddenNodeIds = new Set(renderedNodes.filter((n) => n.hidden).map((n) => n.id));
+    return edges.map((e) => {
+      const lid = (e.data as any)?.layerId || 'layer_base';
+      const layer = layerMap.get(lid);
+      const isLayerHidden = layer ? !layer.visible : false;
+      const isEndpointHidden = hiddenNodeIds.has(e.source) || hiddenNodeIds.has(e.target);
+      return {
+        ...e,
+        hidden: isLayerHidden || isEndpointHidden,
+      };
+    });
+  }, [edges, renderedNodes, layerMap]);
+
+  // Quick missing-balance badge count for TopBar
+  const missingBalanceCount = useMemo(() => {
+    if (edges.length === 0) return 0;
+    const solved = solveMassBalance(nodes, edges, massBalance);
+    return solved.diagnostics.length;
+  }, [nodes, edges, massBalance]);
+
+  const activeLayerObj = useMemo(
+    () => layers.find((l) => l.id === activeLayerId) || layers[0],
+    [layers, activeLayerId]
+  );
+  const visibleLayerCount = useMemo(
+    () => layers.filter((l) => l.visible).length,
+    [layers]
+  );
 
   // Prevent browser window zoom on Ctrl + Wheel / Cmd + Wheel across the app
   useEffect(() => {
@@ -483,6 +680,7 @@ function FlowsheetEditor() {
           dashStyle: streamCfg.dashPattern === 'dash' ? 'dashed' : 'solid',
           animated: isSimulating,
           comments: [],
+          layerId: activeLayerId,
         },
       };
 
@@ -508,7 +706,7 @@ function FlowsheetEditor() {
         return [...eds, newEdge];
       });
     },
-    [setEdges, isSimulating, takeSnapshot, activeStreamType]
+    [setEdges, isSimulating, takeSnapshot, activeStreamType, activeLayerId]
   );
 
   // Smart fallback: If connection was released over a node but didn't hit a handle precisely,
@@ -946,6 +1144,7 @@ function FlowsheetEditor() {
             labelFontSize: 12,
             labelBold: true,
             specs: { ...(equipmentDef.defaultSpecs || {}) },
+            layerId: activeLayerId,
           },
         };
 
@@ -965,6 +1164,7 @@ function FlowsheetEditor() {
           position,
           data: {
             ...shapeDefaults,
+            layerId: activeLayerId,
           },
         };
 
@@ -1124,7 +1324,7 @@ function FlowsheetEditor() {
         return;
       }
     },
-    [screenToFlowPosition, nodes, setNodes, takeSnapshot, projectName]
+    [screenToFlowPosition, nodes, setNodes, takeSnapshot, projectName, activeLayerId]
   );
 
   // Add Title Block directly by click
@@ -1225,6 +1425,7 @@ function FlowsheetEditor() {
         labelFontSize: 12,
         labelBold: true,
         specs: { ...(eq.defaultSpecs || {}) },
+        layerId: activeLayerId,
       },
     };
 
@@ -1256,6 +1457,7 @@ function FlowsheetEditor() {
       selected: true,
       data: {
         ...shapeDefaults,
+        layerId: activeLayerId,
       },
     };
 
@@ -1981,6 +2183,17 @@ function FlowsheetEditor() {
         onSetSelectionMode={setSelectionMode}
         onOpenAuth={() => setIsAuthModalOpen(true)}
         onOpenProjects={() => setIsMyProjectsModalOpen(true)}
+        activeWorkspace={activeWorkspace}
+        onChangeWorkspace={(ws) => {
+          setActiveWorkspace(ws);
+          if (ws === 'balance') setIsLayersOpen(false);
+        }}
+        isLayersOpen={isLayersOpen}
+        onToggleLayers={() => setIsLayersOpen((v) => !v)}
+        activeLayer={activeLayerObj}
+        visibleLayerCount={visibleLayerCount}
+        totalLayerCount={layers.length}
+        missingBalanceCount={missingBalanceCount}
       />
 
       {/* Save Notification Toast */}
@@ -1990,7 +2203,23 @@ function FlowsheetEditor() {
         </div>
       )}
 
-      {/* Main Workspace Body */}
+      {/* Main Workspace Body: Mass & Water Balance Tab OR Flowsheet Editor */}
+      {activeWorkspace === 'balance' ? (
+        <MassBalanceView
+          projectName={projectName}
+          nodes={nodes}
+          edges={edges}
+          balanceState={massBalance}
+          onChangeBalanceState={setMassBalance}
+          onBackToFlowsheet={() => setActiveWorkspace('flowsheet')}
+          onInsertSummaryTable={(preset) => {
+            handleAddTable(preset);
+            setSaveToast('¡Tabla de Balance insertada en el Flowsheet!');
+            setTimeout(() => setSaveToast(null), 3000);
+          }}
+          isStandaloneWindow={isStandaloneBalanceWindow}
+        />
+      ) : (
       <div className="flex flex-1 overflow-hidden relative">
         {/* Left Equipment Library Panel (Collapsible & Resizable) */}
         <div
@@ -2045,8 +2274,8 @@ function FlowsheetEditor() {
           onDrop={onDrop}
         >
           <ReactFlow
-            nodes={nodes}
-            edges={edges}
+            nodes={renderedNodes}
+            edges={renderedEdges}
             onNodesChange={onNodesChange}
             onEdgesChange={onEdgesChange}
             onConnect={onConnect}
@@ -2098,6 +2327,44 @@ function FlowsheetEditor() {
             />
 
           </ReactFlow>
+
+          {/* CAD-Style Floating Layers Panel */}
+          <LayersPanel
+            isOpen={isLayersOpen}
+            onClose={() => setIsLayersOpen(false)}
+            layers={layers}
+            activeLayerId={activeLayerId}
+            onSelectActiveLayer={setActiveLayerId}
+            onToggleLayerVisibility={handleToggleLayerVisibility}
+            onToggleLayerLock={handleToggleLayerLock}
+            onFocusBasePlusLayer={handleFocusBasePlusLayer}
+            onShowAllLayers={handleShowAllLayers}
+            onAddLayer={handleAddLayer}
+            onDeleteLayer={handleDeleteLayer}
+            onRenameLayer={handleRenameLayer}
+            nodes={nodes}
+            edges={edges}
+          />
+
+          {/* Active Non-Base Layer Indicator Banner */}
+          {activeLayerObj && !activeLayerObj.isBase && (
+            <div className="metalflow-no-export absolute bottom-3 left-1/2 -translate-x-1/2 z-30 bg-slate-900/92 backdrop-blur-xs text-white text-xs font-semibold px-3.5 py-1.5 rounded-full shadow-xl flex items-center gap-2 border border-slate-700">
+              <span
+                className="w-2.5 h-2.5 rounded-full border border-white"
+                style={{ backgroundColor: activeLayerObj.color }}
+              />
+              <span>
+                Capa activa: <strong className="text-blue-300">{activeLayerObj.name}</strong>
+              </span>
+              <span className="text-slate-500">|</span>
+              <button
+                onClick={() => setActiveLayerId('layer_base')}
+                className="text-[11px] text-amber-300 hover:text-amber-200 underline cursor-pointer"
+              >
+                Volver a Flowsheet Base
+              </button>
+            </div>
+          )}
 
           {/* Multi-selection Floating Badge & Actions Bar */}
           {selectedNodes.length > 1 && (
@@ -2202,10 +2469,12 @@ function FlowsheetEditor() {
               onSendToBack={handleSendToBack}
               onBringForward={handleBringForward}
               onSendBackward={handleSendBackward}
+              layers={layers}
             />
           </div>
         </div>
       </div>
+      )}
 
       {/* Equipment Paint Designer & Port Placer Modal */}
       <EquipmentDesignerModal

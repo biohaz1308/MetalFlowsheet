@@ -43,6 +43,7 @@ import {
   TableNodeData,
   TitleBlockNodeData,
   TitleBlockField,
+  FlowsheetLayer,
 } from '../../types/equipment';
 import { STREAM_TYPES, EQUIPMENT_CATALOG } from '../../data/equipmentCatalog';
 
@@ -62,6 +63,7 @@ interface PropertiesPanelProps {
   onSendToBack?: (nodeId: string) => void;
   onBringForward?: (nodeId: string) => void;
   onSendBackward?: (nodeId: string) => void;
+  layers?: FlowsheetLayer[];
 }
 
 const PRESET_COLORS = [
@@ -87,6 +89,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
   onSendToBack,
   onBringForward,
   onSendBackward,
+  layers = [],
 }) => {
   const [newComment, setNewComment] = useState('');
   const [newSpecKey, setNewSpecKey] = useState('');
@@ -96,52 +99,78 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
   const [newTbFieldValue, setNewTbFieldValue] = useState('');
   const [isAddingTbField, setIsAddingTbField] = useState(false);
 
-  const renderLayerOrderSection = (nodeId: string) => (
-    <div className="pt-3 border-t border-slate-200">
-      <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block mb-2 flex items-center gap-1.5">
-        <Layers size={13} className="text-blue-600" />
-        Capas / Superposición
-      </label>
-      <div className="grid grid-cols-2 gap-1.5">
-        <button
-          type="button"
-          onClick={() => onBringToFront?.(nodeId)}
-          className="px-2 py-1.5 bg-slate-50 hover:bg-blue-50 border border-slate-200 hover:border-blue-300 rounded text-xs font-semibold text-slate-700 hover:text-blue-700 flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-          title="Traer al frente (por encima de todos)"
-        >
-          <ChevronsUp size={14} className="text-blue-600 shrink-0" />
-          <span>Al Frente</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => onSendToBack?.(nodeId)}
-          className="px-2 py-1.5 bg-slate-50 hover:bg-blue-50 border border-slate-200 hover:border-blue-300 rounded text-xs font-semibold text-slate-700 hover:text-blue-700 flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-          title="Enviar al fondo (por detrás de todos)"
-        >
-          <ChevronsDown size={14} className="text-blue-600 shrink-0" />
-          <span>Al Fondo</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => onBringForward?.(nodeId)}
-          className="px-2 py-1 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded text-[11px] font-medium text-slate-600 hover:text-slate-900 flex items-center justify-center gap-1 transition-colors cursor-pointer"
-          title="Subir una capa hacia adelante"
-        >
-          <ChevronUp size={13} className="text-slate-500 shrink-0" />
-          <span>Subir Capa</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => onSendBackward?.(nodeId)}
-          className="px-2 py-1 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded text-[11px] font-medium text-slate-600 hover:text-slate-900 flex items-center justify-center gap-1 transition-colors cursor-pointer"
-          title="Bajar una capa hacia atrás"
-        >
-          <ChevronDown size={13} className="text-slate-500 shrink-0" />
-          <span>Bajar Capa</span>
-        </button>
+  const renderLayerOrderSection = (nodeId: string) => {
+    const targetNode = allNodes.find((n) => n.id === nodeId);
+    const currentLayerId = (targetNode?.data as any)?.layerId || 'layer_base';
+    return (
+      <div className="pt-3 border-t border-slate-200 space-y-2.5">
+        {layers.length > 0 && (
+          <div>
+            <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block mb-1 flex items-center gap-1.5">
+              <Layers size={13} className="text-purple-600" />
+              Capa del Flowsheet (Layer)
+            </label>
+            <select
+              value={currentLayerId}
+              onChange={(e) => onUpdateNodeData(nodeId, { layerId: e.target.value })}
+              className="w-full bg-white border border-slate-300 rounded px-2 py-1.5 text-xs font-semibold text-slate-800 outline-none focus:border-blue-500"
+            >
+              {layers.map((l) => (
+                <option key={l.id} value={l.id}>
+                  {l.name}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+
+        <div>
+          <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block mb-2 flex items-center gap-1.5">
+            <Layers size={13} className="text-blue-600" />
+            Orden / Superposición (Z-Index)
+          </label>
+          <div className="grid grid-cols-2 gap-1.5">
+            <button
+              type="button"
+              onClick={() => onBringToFront?.(nodeId)}
+              className="px-2 py-1.5 bg-slate-50 hover:bg-blue-50 border border-slate-200 hover:border-blue-300 rounded text-xs font-semibold text-slate-700 hover:text-blue-700 flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+              title="Traer al frente (por encima de todos)"
+            >
+              <ChevronsUp size={14} className="text-blue-600 shrink-0" />
+              <span>Al Frente</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onSendToBack?.(nodeId)}
+              className="px-2 py-1.5 bg-slate-50 hover:bg-blue-50 border border-slate-200 hover:border-blue-300 rounded text-xs font-semibold text-slate-700 hover:text-blue-700 flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+              title="Enviar al fondo (por detrás de todos)"
+            >
+              <ChevronsDown size={14} className="text-blue-600 shrink-0" />
+              <span>Al Fondo</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onBringForward?.(nodeId)}
+              className="px-2 py-1 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded text-[11px] font-medium text-slate-600 hover:text-slate-900 flex items-center justify-center gap-1 transition-colors cursor-pointer"
+              title="Subir una capa hacia adelante"
+            >
+              <ChevronUp size={13} className="text-slate-500 shrink-0" />
+              <span>Subir</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onSendBackward?.(nodeId)}
+              className="px-2 py-1 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded text-[11px] font-medium text-slate-600 hover:text-slate-900 flex items-center justify-center gap-1 transition-colors cursor-pointer"
+              title="Bajar una capa hacia atrás"
+            >
+              <ChevronDown size={13} className="text-slate-500 shrink-0" />
+              <span>Bajar</span>
+            </button>
+          </div>
+        </div>
       </div>
-    </div>
-  );
+    );
+  };
 
   // 1. Multiple Elements Selected
   if (selectedNodes.length > 1) {
@@ -1502,6 +1531,62 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
             </div>
           </div>
 
+          {/* Stretchable Conveyor / Feeder Length Controls */}
+          {(() => {
+            const eqDef = EQUIPMENT_CATALOG.find((e) => e.id === nodeData.equipmentId);
+            if (!eqDef?.stretchable) return null;
+            const curW = nodeData.specs?.width ? parseInt(nodeData.specs.width, 10) : eqDef.defaultWidth;
+            const curH = nodeData.specs?.height ? parseInt(nodeData.specs.height, 10) : eqDef.defaultHeight;
+            const setWidth = (nextW: number) => {
+              const clamped = Math.max(100, Math.min(1200, Math.round(nextW)));
+              onUpdateNodeData(node.id, {
+                specs: { ...(nodeData.specs || {}), width: String(clamped), height: String(curH) },
+              });
+            };
+            return (
+              <div className="border-t border-slate-100 pt-3 space-y-2 bg-blue-50/50 -mx-4 px-4 py-2.5 border-b border-blue-100">
+                <div className="flex items-center justify-between">
+                  <label className="font-bold text-blue-900 text-[11px]">
+                    Longitud / Estirar Faja
+                  </label>
+                  <span className="font-mono text-[11px] font-bold text-blue-700">{curW} px</span>
+                </div>
+                <input
+                  type="range"
+                  min="110"
+                  max="900"
+                  step="10"
+                  value={curW}
+                  onChange={(e) => setWidth(parseInt(e.target.value, 10))}
+                  className="w-full accent-blue-600"
+                />
+                <div className="grid grid-cols-3 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setWidth(curW - 50)}
+                    className="py-1 px-2 bg-white hover:bg-slate-100 border border-slate-300 rounded text-[11px] font-semibold text-slate-700 cursor-pointer"
+                  >
+                    − Acortar
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setWidth(curW + 80)}
+                    className="py-1 px-2 bg-blue-600 hover:bg-blue-700 text-white rounded text-[11px] font-bold cursor-pointer"
+                  >
+                    + Extender
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setWidth(curW + 180)}
+                    className="py-1 px-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded text-[11px] font-bold cursor-pointer"
+                  >
+                    ++ Larga
+                  </button>
+                </div>
+              </div>
+            );
+          })()}
+
           {/* Typography & Label settings */}
           <div className="border-t border-slate-100 pt-3 space-y-2">
             <div className="flex items-center justify-between">
@@ -1880,6 +1965,27 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
               className="w-full bg-white border border-slate-300 rounded px-2.5 py-1.5 text-xs text-slate-800 outline-none focus:border-blue-500"
             />
           </div>
+
+          {/* Edge Layer Selector */}
+          {layers.length > 0 && (
+            <div>
+              <label className="text-slate-500 text-[11px] block mb-1 flex items-center gap-1">
+                <Layers size={12} className="text-purple-600" />
+                <span>Capa de la Línea (Layer)</span>
+              </label>
+              <select
+                value={edgeData.layerId || 'layer_base'}
+                onChange={(e) => onUpdateEdgeData(edge.id, { layerId: e.target.value })}
+                className="w-full bg-white border border-slate-300 rounded px-2.5 py-1.5 text-xs font-semibold text-slate-800 outline-none focus:border-blue-500"
+              >
+                {layers.map((l) => (
+                  <option key={l.id} value={l.id}>
+                    {l.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
 
           {/* Connection Ports Selector (Origen y Destino) */}
           {(() => {

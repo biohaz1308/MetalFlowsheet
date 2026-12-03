@@ -161,23 +161,36 @@ export const SvgApronFeeder: React.FC<RenderSvgProps> = ({
   strokeWidth = 2,
   width,
   height,
-}) => (
-  <svg width={width} height={height} viewBox="0 0 120 60" fill="none" xmlns="http://www.w3.org/2000/svg">
-    {/* Head sprocket */}
-    <circle cx="95" cy="30" r="14" fill="#E2E8F0" stroke={strokeColor} strokeWidth={strokeWidth} />
-    {/* Tail sprocket */}
-    <circle cx="25" cy="30" r="14" fill="#E2E8F0" stroke={strokeColor} strokeWidth={strokeWidth} />
-    {/* Steel flights / heavy pans */}
-    <rect x="24" y="14" width="72" height="6" fill="#94A3B8" stroke={strokeColor} strokeWidth={1.5} />
-    <rect x="24" y="40" width="72" height="6" fill="#94A3B8" stroke={strokeColor} strokeWidth={1.5} />
-    {/* Carrier rollers */}
-    <circle cx="45" cy="30" r="6" fill="#CBD5E1" stroke={strokeColor} strokeWidth={1} />
-    <circle cx="60" cy="30" r="6" fill="#CBD5E1" stroke={strokeColor} strokeWidth={1} />
-    <circle cx="75" cy="30" r="6" fill="#CBD5E1" stroke={strokeColor} strokeWidth={1} />
-    {/* Skirtboards / guide hopper */}
-    <path d="M 15 8 L 85 8 L 80 16 L 20 16 Z" fill={fillColor} stroke={strokeColor} strokeWidth={1.5} />
-  </svg>
-);
+}) => {
+  const w = Math.max(90, Math.round(width || 120));
+  const h = Math.max(42, Math.round(height || 60));
+  const cy = h * 0.54;
+  const r = Math.max(7, Math.min(13, h * 0.22));
+  const tailX = r + 10;
+  const headX = w - r - 10;
+  const span = Math.max(10, headX - tailX);
+  const rollerCount = Math.max(2, Math.floor(span / 22));
+  const rollers: number[] = [];
+  for (let i = 1; i < rollerCount; i++) {
+    rollers.push(tailX + (span * i) / rollerCount);
+  }
+  return (
+    <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} fill="none" xmlns="http://www.w3.org/2000/svg">
+      {/* Skirtboards / guide hopper */}
+      <path d={`M ${tailX - 8} 6 L ${headX - 8} 6 L ${headX - 12} ${cy - r} L ${tailX - 4} ${cy - r} Z`} fill={fillColor} stroke={strokeColor} strokeWidth={1.5} />
+      {/* Steel flights / heavy pans */}
+      <rect x={tailX} y={cy - r - 2} width={span} height={6} fill="#94A3B8" stroke={strokeColor} strokeWidth={1.5} />
+      <rect x={tailX} y={cy + r - 4} width={span} height={6} fill="#94A3B8" stroke={strokeColor} strokeWidth={1.5} />
+      {/* Carrier rollers */}
+      {rollers.map((rx, idx) => (
+        <circle key={idx} cx={rx} cy={cy} r={Math.max(3, r * 0.42)} fill="#CBD5E1" stroke={strokeColor} strokeWidth={1} />
+      ))}
+      {/* Tail & Head sprockets */}
+      <circle cx={tailX} cy={cy} r={r} fill="#E2E8F0" stroke={strokeColor} strokeWidth={strokeWidth} />
+      <circle cx={headX} cy={cy} r={r} fill="#E2E8F0" stroke={strokeColor} strokeWidth={strokeWidth} />
+    </svg>
+  );
+};
 
 export const SvgOreBin: React.FC<RenderSvgProps> = ({
   fillColor = '#FFFFFF',

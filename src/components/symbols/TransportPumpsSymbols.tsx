@@ -52,34 +52,76 @@ export const SvgVerticalPump: React.FC<RenderSvgProps> = ({
 );
 
 /**
- * Belt Conveyor (Faja Transportadora)
+ * Belt Conveyor (Faja Transportadora) — Dynamically Stretchable!
+ * Keeps head/tail pulleys perfectly circular and generates intermediate idlers as width grows.
  */
 export const SvgConveyorBelt: React.FC<RenderSvgProps> = ({
-  fillColor = '#FFFFFF',
   strokeColor = '#1E293B',
   strokeWidth = 2,
   width,
   height,
-}) => (
-  <svg width={width} height={height} viewBox="0 0 160 60" fill="none" xmlns="http://www.w3.org/2000/svg">
-    {/* Tail pulley (left) */}
-    <circle cx="24" cy="30" r="14" fill="#CBD5E1" stroke={strokeColor} strokeWidth={strokeWidth} />
-    {/* Head pulley / drive pulley (right) */}
-    <circle cx="136" cy="30" r="14" fill="#CBD5E1" stroke={strokeColor} strokeWidth={strokeWidth} />
-    {/* Top carrying belt line */}
-    <line x1="24" y1="16" x2="136" y2="16" stroke={strokeColor} strokeWidth={3} />
-    {/* Return belt line */}
-    <line x1="24" y1="44" x2="136" y2="44" stroke={strokeColor} strokeWidth={2} />
-    {/* Idler roll sets */}
-    <circle cx="52" cy="22" r="4" fill="#94A3B8" stroke={strokeColor} strokeWidth={1} />
-    <circle cx="80" cy="22" r="4" fill="#94A3B8" stroke={strokeColor} strokeWidth={1} />
-    <circle cx="108" cy="22" r="4" fill="#94A3B8" stroke={strokeColor} strokeWidth={1} />
-    {/* Mineral profile on top belt */}
-    <path d="M 40 16 Q 80 8 120 16" stroke="#92400E" strokeWidth={3} fill="none" />
-    {/* Head discharge hood / chute */}
-    <path d="M 134 10 L 152 10 L 148 48 L 138 48" stroke={strokeColor} strokeWidth={1.5} fill="none" strokeDasharray="3 2" />
-  </svg>
-);
+}) => {
+  const w = Math.max(100, Math.round(width || 160));
+  const h = Math.max(40, Math.round(height || 60));
+  const cy = h / 2;
+  const r = Math.max(7, Math.min(14, h * 0.24));
+  const tailX = r + 10;
+  const headX = w - r - 18;
+  const topY = cy - r;
+  const botY = cy + r;
+
+  // Dynamic intermediate idler rollers every ~28px
+  const span = Math.max(0, headX - tailX);
+  const idlerCount = Math.max(2, Math.floor(span / 28));
+  const idlers: number[] = [];
+  for (let i = 1; i < idlerCount; i++) {
+    idlers.push(tailX + (span * i) / idlerCount);
+  }
+
+  return (
+    <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} fill="none" xmlns="http://www.w3.org/2000/svg">
+      {/* Mineral ore profile along top belt */}
+      <path
+        d={`M ${tailX + 12} ${topY} Q ${(tailX + headX) / 2} ${Math.max(2, topY - 8)} ${headX - 12} ${topY}`}
+        stroke="#92400E"
+        strokeWidth={3}
+        fill="none"
+      />
+      {/* Top carrying belt line */}
+      <line x1={tailX} y1={topY} x2={headX} y2={topY} stroke={strokeColor} strokeWidth={3} />
+      {/* Return belt line */}
+      <line x1={tailX} y1={botY} x2={headX} y2={botY} stroke={strokeColor} strokeWidth={2} />
+      {/* Structural truss / stringer frame */}
+      <line x1={tailX} y1={cy} x2={headX} y2={cy} stroke="#CBD5E1" strokeWidth={1.5} strokeDasharray="6 4" />
+      {/* Dynamic idler roll sets */}
+      {idlers.map((ix, idx) => (
+        <circle
+          key={idx}
+          cx={ix}
+          cy={topY + Math.max(4, r * 0.42)}
+          r={Math.max(2.5, Math.min(4, r * 0.28))}
+          fill="#94A3B8"
+          stroke={strokeColor}
+          strokeWidth={1}
+        />
+      ))}
+      {/* Tail pulley (left) */}
+      <circle cx={tailX} cy={cy} r={r} fill="#CBD5E1" stroke={strokeColor} strokeWidth={strokeWidth} />
+      <circle cx={tailX} cy={cy} r={Math.max(2.5, r * 0.28)} fill="#475569" />
+      {/* Head pulley / drive pulley (right) */}
+      <circle cx={headX} cy={cy} r={r} fill="#CBD5E1" stroke={strokeColor} strokeWidth={strokeWidth} />
+      <circle cx={headX} cy={cy} r={Math.max(2.5, r * 0.28)} fill="#475569" />
+      {/* Head discharge hood / chute */}
+      <path
+        d={`M ${headX - 2} ${Math.max(2, topY - 6)} L ${w - 4} ${Math.max(2, topY - 6)} L ${w - 8} ${Math.min(h - 2, botY + 6)} L ${headX + 2} ${Math.min(h - 2, botY + 6)}`}
+        stroke={strokeColor}
+        strokeWidth={1.5}
+        fill="none"
+        strokeDasharray="3 2"
+      />
+    </svg>
+  );
+};
 
 /**
  * Agitated Slurry Tank (Tanque / Acondicionador Agitado)

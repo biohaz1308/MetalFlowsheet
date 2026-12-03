@@ -32,8 +32,11 @@ import {
   LogOut,
   Sparkles,
   Menu,
+  Layers,
+  Scale,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
+import { FlowsheetLayer } from '../../types/equipment';
 
 interface TopBarProps {
   projectName: string;
@@ -70,6 +73,14 @@ interface TopBarProps {
   lastSavedTime?: string;
   onOpenAuth?: () => void;
   onOpenProjects?: () => void;
+  activeWorkspace?: 'flowsheet' | 'balance';
+  onChangeWorkspace?: (workspace: 'flowsheet' | 'balance') => void;
+  isLayersOpen?: boolean;
+  onToggleLayers?: () => void;
+  activeLayer?: FlowsheetLayer;
+  visibleLayerCount?: number;
+  totalLayerCount?: number;
+  missingBalanceCount?: number;
 }
 
 export const TopBar: React.FC<TopBarProps> = ({
@@ -107,6 +118,14 @@ export const TopBar: React.FC<TopBarProps> = ({
   lastSavedTime = 'Ahora',
   onOpenAuth,
   onOpenProjects,
+  activeWorkspace = 'flowsheet',
+  onChangeWorkspace,
+  isLayersOpen = false,
+  onToggleLayers,
+  activeLayer,
+  visibleLayerCount,
+  totalLayerCount,
+  missingBalanceCount = 0,
 }) => {
   const { user, signOut } = useAuth();
   const [showExportMenu, setShowExportMenu] = useState(false);
@@ -352,8 +371,61 @@ export const TopBar: React.FC<TopBarProps> = ({
         </div>
       </div>
 
-      {/* Right: Actions (Guardar, Biblioteca, Plantillas, Página, Exportar, Nuevo) */}
+      {/* Right: Actions (Capas, Balance, Guardar, Biblioteca, Plantillas, Página, Exportar, Nuevo) */}
       <div className="flex items-center gap-1.5 shrink-0">
+        {/* Layers Toggle Button (Always visible on Flowsheet workspace) */}
+        {onToggleLayers && activeWorkspace === 'flowsheet' && (
+          <button
+            onClick={onToggleLayers}
+            className={`px-2 sm:px-2.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors border cursor-pointer shrink-0 ${
+              isLayersOpen
+                ? 'bg-slate-900 text-white border-slate-900 shadow-xs'
+                : 'bg-purple-50 hover:bg-purple-100 text-purple-800 border-purple-200'
+            }`}
+            title="Administrar Capas del Flowsheet (Reactivos, Instrumentación, Electricidad, Sensores)"
+          >
+            <Layers size={14} className={isLayersOpen ? 'text-blue-400' : 'text-purple-600'} />
+            <span className="hidden sm:inline">Capas</span>
+            {activeLayer && (
+              <span
+                className="w-2 h-2 rounded-full border border-white/80 shrink-0"
+                style={{ backgroundColor: activeLayer.color }}
+              />
+            )}
+            {visibleLayerCount !== undefined && totalLayerCount !== undefined && (
+              <span className={`text-[10px] font-mono hidden md:inline ${isLayersOpen ? 'text-slate-300' : 'text-purple-600'}`}>
+                {visibleLayerCount}/{totalLayerCount}
+              </span>
+            )}
+          </button>
+        )}
+
+        {/* Mass & Water Balance Workspace Switcher */}
+        {onChangeWorkspace && (
+          <button
+            onClick={() => onChangeWorkspace(activeWorkspace === 'balance' ? 'flowsheet' : 'balance')}
+            className={`px-2 sm:px-2.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors border cursor-pointer shrink-0 ${
+              activeWorkspace === 'balance'
+                ? 'bg-cyan-600 hover:bg-cyan-700 text-white border-cyan-700 shadow-xs'
+                : 'bg-cyan-50 hover:bg-cyan-100 text-cyan-800 border-cyan-300'
+            }`}
+            title="Abrir pestaña de Balance de Masa y Balance de Agua del flowsheet actual"
+          >
+            <Scale size={14} className={activeWorkspace === 'balance' ? 'text-white' : 'text-cyan-700'} />
+            <span className="hidden sm:inline">
+              {activeWorkspace === 'balance' ? 'Ver Flowsheet' : 'Balance'}
+            </span>
+            {activeWorkspace === 'flowsheet' && missingBalanceCount > 0 && (
+              <span
+                className="px-1.5 py-0.2 bg-amber-400 text-amber-950 text-[9px] font-black rounded-full"
+                title={`${missingBalanceCount} datos faltantes en el balance`}
+              >
+                {missingBalanceCount}
+              </span>
+            )}
+          </button>
+        )}
+
         {/* Desktop-only Action Buttons (screens >= 1280px) */}
         <div className="hidden xl:flex items-center gap-1.5">
           {/* Quick Save to Library */}
