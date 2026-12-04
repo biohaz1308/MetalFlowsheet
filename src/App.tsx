@@ -1969,8 +1969,9 @@ function FlowsheetEditor() {
         updatedNodes = updatedNodes.map((n) => {
           if (n.type !== 'titleblock') return n;
           const tbData = (n.data || {}) as any;
-          const tbW = tbData.width || DEFAULT_TITLEBLOCK_W;
-          const tbH = tbData.height || DEFAULT_TITLEBLOCK_H;
+          const existingCustom = Array.isArray(tbData.customFields) ? tbData.customFields : [];
+          const tbW = Math.max(260, tbData.width || DEFAULT_TITLEBLOCK_W);
+          const tbH = Math.max(DEFAULT_TITLEBLOCK_H, (tbData.height || 220) + existingCustom.length * 22);
           const tbPos = getTitleBlockCornerPosition(
             anchorStagePos,
             dims.width,
@@ -1978,7 +1979,6 @@ function FlowsheetEditor() {
             tbW,
             tbH
           );
-          const existingCustom = Array.isArray(tbData.customFields) ? tbData.customFields : [];
           const hasFormatField = existingCustom.some(
             (f: any) => String(f.label || '').toUpperCase() === 'FORMATO'
           );

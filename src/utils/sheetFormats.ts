@@ -111,7 +111,7 @@ export const DEFAULT_SHEET_FORMAT: SheetFormatId = 'A3';
 export const DEFAULT_SHEET_ORIENTATION: SheetOrientation = 'landscape';
 export const SHEET_GAP_PX = 28;
 export const DEFAULT_TITLEBLOCK_W = 340;
-export const DEFAULT_TITLEBLOCK_H = 196;
+export const DEFAULT_TITLEBLOCK_H = 248;
 
 export function getSheetSpec(format: SheetFormatId | string): SheetFormatSpec {
   return SHEET_FORMATS.find((f) => f.id === format) || SHEET_FORMATS[1]; // Default A3
