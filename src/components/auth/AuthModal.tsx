@@ -1,14 +1,15 @@
 import React, { useState } from 'react';
-import { X, Mail, Lock, Sparkles, Check, AlertCircle, Database, ChevronDown, ChevronUp } from 'lucide-react';
+import { X, Mail, Lock, Sparkles, Check, AlertCircle, Database, ChevronDown, ChevronUp, ArrowLeft } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 
 interface AuthModalProps {
   isOpen: boolean;
   onClose: () => void;
   isGated?: boolean;
+  onBackToPortal?: () => void;
 }
 
-export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, isGated = false }) => {
+export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, isGated = false, onBackToPortal }) => {
   const { user, signInWithGoogle, signInWithEmail, signUpWithEmail, signInDemo } = useAuth();
 
   const [mode, setMode] = useState<'signin' | 'signup'>('signin');
@@ -84,14 +85,23 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, isGated =
       <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-md overflow-hidden flex flex-col max-h-[92vh]">
         {/* Header */}
         <div className="bg-gradient-to-r from-slate-900 via-blue-950 to-slate-900 text-white p-4 sm:p-5 relative">
-          {!isGated && (
+          {!isGated ? (
             <button
               onClick={onClose}
               className="absolute top-4 right-4 text-slate-400 hover:text-white p-1 rounded-lg hover:bg-white/10 transition-colors"
             >
               <X size={18} />
             </button>
-          )}
+          ) : onBackToPortal ? (
+            <button
+              onClick={onBackToPortal}
+              className="absolute top-4 right-4 inline-flex items-center gap-1 text-[11px] font-semibold text-slate-300 hover:text-white px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 transition-colors"
+              title="Volver al Portal"
+            >
+              <ArrowLeft size={13} />
+              <span>Portal</span>
+            </button>
+          ) : null}
 
           <div className="flex items-center gap-2 mb-1.5">
             <div className="w-7 h-7 rounded-lg bg-blue-600 flex items-center justify-center font-bold text-xs text-white">

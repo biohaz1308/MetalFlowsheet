@@ -1,15 +1,26 @@
 <!doctype html>
-<html lang="es">
+<html lang="es" class="scroll-smooth">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='%231e40af'/><text x='16' y='21' font-size='15' font-weight='bold' text-anchor='middle' fill='white' font-family='sans-serif'>MF</text></svg>" />
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><defs><linearGradient id='g' x1='0' y1='0' x2='1' y2='1'><stop offset='0%' stop-color='%23f97316'/><stop offset='100%' stop-color='%2306b6d4'/></linearGradient></defs><rect width='32' height='32' rx='7' fill='%23090d16' stroke='url(%23g)' stroke-width='2'/><text x='16' y='21' font-size='13' font-weight='800' text-anchor='middle' fill='white' font-family='sans-serif'>MP</text></svg>"
+    />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>MetalFlow — Editor Interactivo de Flowsheets para Plantas Concentradoras</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet">
+    <title>MetalProcess Suite — Plataforma de Ingeniería de Procesos Minerales y MetalFlow</title>
+    <meta
+      name="description"
+      content="Ecosistema SaaS B2B de ingeniería de procesos minerales: MetalFlow PFD, dimensionamiento de hidrociclones, balances metalúrgicos, hidráulica de pulpas y análisis estadístico PCA."
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap"
+      rel="stylesheet"
+    />
   </head>
-  <body class="bg-slate-50 text-slate-800 antialiased overflow-hidden select-none font-sans">
+  <body class="bg-[#090d16] text-slate-100 antialiased font-sans selection:bg-orange-500/30 selection:text-orange-100">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

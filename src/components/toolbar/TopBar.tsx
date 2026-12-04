@@ -93,6 +93,7 @@ interface TopBarProps {
   showStages?: boolean;
   stageCount?: number;
   onToggleStages?: () => void;
+  onBackToPortal?: () => void;
 }
 
 export const TopBar: React.FC<TopBarProps> = ({
@@ -142,6 +143,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   showStages = true,
   stageCount = 0,
   onToggleStages,
+  onBackToPortal,
 }) => {
   const { user, signOut } = useAuth();
   const [showExportMenu, setShowExportMenu] = useState(false);
@@ -161,6 +163,17 @@ export const TopBar: React.FC<TopBarProps> = ({
             title={isLeftCollapsed ? 'Abrir Biblioteca de Equipos' : 'Cerrar Biblioteca'}
           >
             <PanelLeft size={16} />
+          </button>
+        )}
+
+        {onBackToPortal && (
+          <button
+            onClick={onBackToPortal}
+            className="flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-100 hover:bg-slate-200/80 px-2 py-1 text-[11px] font-semibold text-slate-700 transition-colors shrink-0"
+            title="Volver al Portal MetalProcess Suite"
+          >
+            <ArrowLeft size={13} />
+            <span className="hidden sm:inline">Portal</span>
           </button>
         )}
 
@@ -858,8 +871,16 @@ export const TopBar: React.FC<TopBarProps> = ({
           <span className="hidden sm:inline">Mis Flowsheets</span>
           <span className="sm:hidden text-[11px]">Nube</span>
           {user && (
-            <span className="px-1.5 py-0.2 bg-blue-600 text-white text-[10px] font-bold rounded-full">
-              Free
+            <span
+              className={`px-1.5 py-0.2 text-white text-[10px] font-bold rounded-full ${
+                user.plan === 'enterprise'
+                  ? 'bg-cyan-600'
+                  : user.plan === 'pro'
+                  ? 'bg-orange-500'
+                  : 'bg-blue-600'
+              }`}
+            >
+              {user.plan === 'enterprise' ? 'Ent' : user.plan === 'pro' ? 'Pro' : 'Free'}
             </span>
           )}
         </button>
@@ -902,8 +923,18 @@ export const TopBar: React.FC<TopBarProps> = ({
                   <div className="font-bold text-xs text-slate-900 truncate">{user.name || 'Usuario MetalFlow'}</div>
                   <div className="text-[11px] text-slate-500 truncate">{user.email}</div>
                   <div className="mt-1.5 flex items-center justify-between">
-                    <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200">
-                      Plan Freemium (2 Flowsheets)
+                    <span
+                      className={`px-2 py-0.5 rounded text-[10px] font-bold border ${
+                        user.plan === 'free'
+                          ? 'bg-amber-50 text-amber-800 border-amber-200'
+                          : 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                      }`}
+                    >
+                      {user.plan === 'enterprise'
+                        ? 'Plan Enterprise (Ilimitado)'
+                        : user.plan === 'pro'
+                        ? 'Plan Ingeniero Pro (Ilimitado)'
+                        : 'Plan Freemium (2 Flowsheets)'}
                     </span>
                   </div>
                 </div>

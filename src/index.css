@@ -2,18 +2,77 @@
 @tailwind components;
 @tailwind utilities;
 
-:root {
-  color-scheme: light !important;
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    background-color: #090d16;
+  }
+
+  body {
+    background-color: #090d16;
+    color: #f1f5f9;
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    overflow-x: hidden;
+  }
 }
 
-@layer base {
-  body {
-    background-color: #ffffff !important;
-    color: #1e293b !important;
-    overflow: hidden;
-    user-select: none;
-    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-  }
+/* ============================================================================
+   PORTAL SAAS INDUSTRIAL — UTILIDADES VISUALES
+   ============================================================================ */
+.glass-card {
+  background: linear-gradient(180deg, rgba(17, 24, 39, 0.78) 0%, rgba(13, 19, 33, 0.68) 100%);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.glass-card-hover {
+  transition: transform 0.22s ease, border-color 0.22s ease, box-shadow 0.22s ease;
+}
+
+.glass-card-hover:hover {
+  transform: translateY(-3px);
+  border-color: rgba(249, 115, 22, 0.35);
+  box-shadow: 0 20px 45px -20px rgba(249, 115, 22, 0.22), 0 0 0 1px rgba(249, 115, 22, 0.14);
+}
+
+.bg-blueprint-grid {
+  background-size: 40px 40px;
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.035) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.035) 1px, transparent 1px);
+}
+
+.portal-scrollbar::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+.portal-scrollbar::-webkit-scrollbar-track {
+  background: #090d16;
+}
+
+.portal-scrollbar::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.22);
+  border-radius: 9999px;
+}
+
+.portal-scrollbar::-webkit-scrollbar-thumb:hover {
+  background: rgba(249, 115, 22, 0.5);
+}
+
+/* ============================================================================
+   METALFLOW MODULE — AISLAMIENTO CAD LIGHT-MODE (SIN AFECTAR AL PORTAL)
+   ============================================================================ */
+.metalflow-workspace {
+  color-scheme: light !important;
+  background-color: #ffffff !important;
+  color: #1e293b !important;
+  overflow: hidden;
+  user-select: none;
+  height: 100vh;
+  width: 100vw;
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
 }
 
 /* Force React Flow Canvas to be 100% pure white */
@@ -43,7 +102,6 @@
   opacity: 0.9 !important;
 }
 
-/* Enlarge hit-area of handles without changing visual appearance */
 .react-flow__handle::before {
   content: '';
   position: absolute;
@@ -54,7 +112,6 @@
   cursor: crosshair;
 }
 
-/* When hovering near node or handle, make ports very clear */
 .group:hover .react-flow__handle:not(.handle-ghost),
 .react-flow__handle:not(.handle-ghost):hover {
   opacity: 1 !important;
@@ -63,7 +120,6 @@
   box-shadow: 0 0 6px rgba(37, 99, 235, 0.6) !important;
 }
 
-/* Hide handles on shapes, reagent/water/air/electrical boxes, tables, and images until mouse hovers over them */
 .hover-handles-node .react-flow__handle {
   opacity: 0 !important;
   pointer-events: auto;
@@ -92,7 +148,6 @@
   border-color: #059669 !important;
 }
 
-/* Edge reconnection handles (React Flow Edge Updater) - sized 7px to match node handles */
 .react-flow__edgeupdater {
   cursor: grab !important;
   fill: #2563eb !important;
@@ -114,7 +169,6 @@
   stroke-linejoin: round;
 }
 
-/* Edge Label Renderer & Waypoint controls strictly on top of selected edge interaction SVGs */
 .react-flow__edgelabel-renderer {
   z-index: 2000 !important;
   pointer-events: none !important;
@@ -124,7 +178,6 @@
   pointer-events: all;
 }
 
-/* Animation for active process flows */
 @keyframes flowDash {
   to {
     stroke-dashoffset: -24;
@@ -135,12 +188,10 @@
   animation: flowDash 1s linear infinite;
 }
 
-/* Minimap styling */
 .react-flow__minimap {
   background-color: #ffffff !important;
 }
 
-/* Print and PPTX export styling rules */
 @media print {
   .no-print {
     display: none !important;
