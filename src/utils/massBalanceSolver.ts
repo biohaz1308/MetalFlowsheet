@@ -5,6 +5,7 @@ import {
   MassBalanceState,
   ProcessEdgeData,
   StreamBalanceInput,
+  TableCellBinding,
 } from '../types/equipment';
 
 export type StreamRole = 'slurry' | 'dry' | 'water' | 'reagent';
@@ -1037,21 +1038,28 @@ export const BALANCE_CAJETIN_VARIABLES: Record<
 > = {
   mass: [
     { id: 'tms', label: 'Sólidos Secos', unit: 'TMS/h' },
+    { id: 'tmsDay', label: 'Sólidos Diarios', unit: 'TMS/d' },
     { id: 'solidsPct', label: '% Sólidos', unit: '%' },
-    { id: 'waterFlow', label: 'Flujo Agua', unit: 'm³/h' },
-    { id: 'sg', label: 'Gravedad Esp. (SG)', unit: 't/m³' },
+    { id: 'waterFlow', label: 'Cantidad de Agua', unit: 'm³/h' },
+    { id: 'waterDay', label: 'Agua Diaria', unit: 'm³/d' },
     { id: 'slurryMass', label: 'Pulpa Total', unit: 't/h' },
-    { id: 'slurryDensity', label: 'Dens. Pulpa', unit: 't/m³' },
-    { id: 'slurryVolume', label: 'Caudal Pulpa', unit: 'm³/h' },
+    { id: 'slurryDensity', label: 'Densidad Pulpa', unit: 't/m³' },
+    { id: 'slurryVolume', label: 'Caudal Vol. Pulpa', unit: 'm³/h' },
+    { id: 'sg', label: 'Gravedad Esp. (SG)', unit: 't/m³' },
+    { id: 'waterPerTon', label: 'Ratio Agua/Sól.', unit: 'm³/t' },
     { id: 'grade', label: 'Ley Metal', unit: '% / g/t' },
+    { id: 'metalContent', label: 'Fino Metal', unit: 't/h o kg/h' },
     { id: 'recoveryPct', label: 'Recuperación', unit: '%' },
   ],
   water: [
-    { id: 'waterFlow', label: 'Caudal Agua', unit: 'm³/h' },
+    { id: 'waterFlow', label: 'Cantidad de Agua', unit: 'm³/h' },
     { id: 'waterDay', label: 'Agua Diaria', unit: 'm³/d' },
     { id: 'solidsPct', label: '% Sólidos', unit: '%' },
     { id: 'waterPerTon', label: 'Ratio Agua/Sól.', unit: 'm³/t' },
-    { id: 'slurryVolume', label: 'Caudal Pulpa', unit: 'm³/h' },
+    { id: 'slurryMass', label: 'Pulpa Total', unit: 't/h' },
+    { id: 'slurryDensity', label: 'Densidad Pulpa', unit: 't/m³' },
+    { id: 'slurryVolume', label: 'Caudal Vol. Pulpa', unit: 'm³/h' },
+    { id: 'tms', label: 'Sólidos Secos', unit: 'TMS/h' },
   ],
   reagents: [
     { id: 'dosageGt', label: 'Dosificación', unit: 'g/t' },
@@ -1070,7 +1078,69 @@ export const BALANCE_CAJETIN_VARIABLES: Record<
 };
 
 /**
- * Compute live cell data for a Cajetín linked to Mass/Water/Reagents/Electrical Balance.
+ * Evaluate a single live Balance variable for a specific stream, reagent line, or electrical item.
+ */
+export function resolveBalanceVariableValue(
+  solved: SolvedMassBalance,
+  balanceState: MassBalanceState,
+  mode: 'mass' | 'water' | 'reagents' | 'electrical',
+  targetId: string,
+  varId: string
+): string {
+  const hours = balanceState.operatingHoursPerDay || 24;
+
+  if (mode === 'mass' || mode === 'water') {
+    const s = solved.streams.find((st) => st.edgeId === targetId);
+    if (!s) return '—';
+    if (varId === 'tms') return s.tms !== null ? `${s.tms.toFixed(1)} t/h` : 'Falta';
+    if (varId === 'tmsDay') return s.tms !== null ? `${(s.tms * hours).toFixed(0)} t/d` : 'Falta';
+    if (varId === 'solidsPct') return s.solidsPct !== null ? `${s.solidsPct.toFixed(1)} %` : 'Falta';
+    if (varId === 'waterFlow') return s.waterFlow !== null ? `${s.waterFlow.toFixed(1)} m³/h` : 'Falta';
+    if (varId === 'waterDay') return s.waterFlow !== null ? `${(s.waterFlow * hours).toFixed(0)} m³/d` : 'Falta';
+    if (varId === 'waterPerTon')
+      return s.waterFlow !== null && s.tms && s.tms > 0 ? `${(s.waterFlow / s.tms).toFixed(2)} m³/t` : '—';
+    if (varId === 'sg') return `${s.sg.toFixed(2)}`;
+    if (varId === 'slurryMass') return s.slurryMass !== null ? `${s.slurryMass.toFixed(1)} t/h` : '—';
+    if (varId === 'slurryDensity') return s.slurryDensity !== null ? `${s.slurryDensity.toFixed(3)} t/m³` : '—';
+    if (varId === 'slurryVolume') return s.slurryVolume !== null ? `${s.slurryVolume.toFixed(1)} m³/h` : '—';
+    if (varId === 'grade')
+      return s.grade !== null ? `${s.grade.toFixed(2)} ${balanceState.metalUnit}` : '—';
+    if (varId === 'metalContent')
+      return s.metalContent !== null
+        ? `${s.metalContent.toFixed(2)} ${balanceState.metalUnit === '%' ? 't/h' : 'kg/h'}`
+        : '—';
+    if (varId === 'recoveryPct') return s.recoveryPct !== null ? `${s.recoveryPct.toFixed(1)} %` : '—';
+    return '—';
+  }
+
+  if (mode === 'reagents') {
+    const rl = solved.reagentLines.find((r) => r.edgeId === targetId);
+    if (!rl) return '—';
+    if (varId === 'dosageGt') return rl.dosageGt !== null ? `${rl.dosageGt.toFixed(1)} g/t` : 'Falta';
+    if (varId === 'kgPerHour') return rl.kgPerHour !== null ? `${rl.kgPerHour.toFixed(2)} kg/h` : 'Falta';
+    if (varId === 'kgPerDay') return rl.kgPerDay !== null ? `${rl.kgPerDay.toFixed(1)} kg/d` : 'Falta';
+    if (varId === 'concentrationPct')
+      return rl.concentrationPct !== null ? `${rl.concentrationPct.toFixed(1)} %` : '—';
+    if (varId === 'solutionLph') return rl.solutionLph !== null ? `${rl.solutionLph.toFixed(1)} L/h` : '—';
+    return '—';
+  }
+
+  if (mode === 'electrical') {
+    const el = solved.electricalItems.find((e) => e.nodeId === targetId);
+    if (!el) return '—';
+    if (varId === 'installedKw') return el.installedKw !== null ? `${el.installedKw.toFixed(1)} kW` : 'Falta';
+    if (varId === 'loadFactorPct') return `${el.loadFactorPct.toFixed(0)} %`;
+    if (varId === 'operatingKw') return el.operatingKw !== null ? `${el.operatingKw.toFixed(1)} kW` : 'Falta';
+    if (varId === 'kwhPerDay') return el.kwhPerDay !== null ? `${el.kwhPerDay.toFixed(0)} kWh/d` : '—';
+    if (varId === 'kwhPerTon') return el.kwhPerTon !== null ? `${el.kwhPerTon.toFixed(2)} kWh/t` : '—';
+    return '—';
+  }
+
+  return '—';
+}
+
+/**
+ * Compute live cell data & per-cell bindings for a Cajetín linked to Mass/Water/Reagents/Electrical Balance.
  */
 export function buildLinkedCajetinData(
   solved: SolvedMassBalance,
@@ -1078,7 +1148,13 @@ export function buildLinkedCajetinData(
   mode: 'mass' | 'water' | 'reagents' | 'electrical',
   targetId: string,
   variables: string[]
-): { title: string; rows: number; cols: number; data: Record<string, string> } | null {
+): {
+  title: string;
+  rows: number;
+  cols: number;
+  data: Record<string, string>;
+  cellBindings: Record<string, TableCellBinding>;
+} | null {
   const vars =
     variables.length > 0
       ? variables
@@ -1088,11 +1164,11 @@ export function buildLinkedCajetinData(
       ? ['dosageGt', 'kgPerHour', 'kgPerDay']
       : mode === 'electrical'
       ? ['installedKw', 'operatingKw', 'kwhPerDay']
-      : ['tms', 'solidsPct', 'waterFlow', 'slurryVolume'];
+      : ['tms', 'solidsPct', 'waterFlow', 'slurryMass', 'slurryDensity'];
 
   const varMeta = BALANCE_CAJETIN_VARIABLES[mode];
-  const hours = balanceState.operatingHoursPerDay || 24;
   const data: Record<string, string> = {};
+  const cellBindings: Record<string, TableCellBinding> = {};
 
   if (mode === 'mass' || mode === 'water') {
     const s = solved.streams.find((st) => st.edgeId === targetId);
@@ -1101,27 +1177,15 @@ export function buildLinkedCajetinData(
       const r = i + 1;
       const meta = varMeta.find((v) => v.id === vid);
       data[`A${r}`] = meta ? `${meta.label}` : vid;
-      let valStr = 'Falta';
-      if (vid === 'tms') valStr = s.tms !== null ? `${s.tms.toFixed(1)} t/h` : 'Falta';
-      else if (vid === 'solidsPct') valStr = s.solidsPct !== null ? `${s.solidsPct.toFixed(1)} %` : 'Falta';
-      else if (vid === 'waterFlow') valStr = s.waterFlow !== null ? `${s.waterFlow.toFixed(1)} m³/h` : 'Falta';
-      else if (vid === 'waterDay') valStr = s.waterFlow !== null ? `${(s.waterFlow * hours).toFixed(0)} m³/d` : 'Falta';
-      else if (vid === 'waterPerTon')
-        valStr = s.waterFlow !== null && s.tms && s.tms > 0 ? `${(s.waterFlow / s.tms).toFixed(2)} m³/t` : '—';
-      else if (vid === 'sg') valStr = `${s.sg.toFixed(2)}`;
-      else if (vid === 'slurryMass') valStr = s.slurryMass !== null ? `${s.slurryMass.toFixed(1)} t/h` : '—';
-      else if (vid === 'slurryDensity') valStr = s.slurryDensity !== null ? `${s.slurryDensity.toFixed(3)} t/m³` : '—';
-      else if (vid === 'slurryVolume') valStr = s.slurryVolume !== null ? `${s.slurryVolume.toFixed(1)} m³/h` : '—';
-      else if (vid === 'grade')
-        valStr = s.grade !== null ? `${s.grade.toFixed(2)} ${balanceState.metalUnit}` : '—';
-      else if (vid === 'recoveryPct') valStr = s.recoveryPct !== null ? `${s.recoveryPct.toFixed(1)} %` : '—';
-      data[`B${r}`] = valStr;
+      data[`B${r}`] = resolveBalanceVariableValue(solved, balanceState, mode, targetId, vid);
+      cellBindings[`B${r}`] = { mode, targetId, varId: vid };
     });
     return {
       title: `${s.code} · ${s.label}`,
       rows: vars.length,
       cols: 2,
       data,
+      cellBindings,
     };
   }
 
@@ -1132,20 +1196,15 @@ export function buildLinkedCajetinData(
       const r = i + 1;
       const meta = varMeta.find((v) => v.id === vid);
       data[`A${r}`] = meta ? meta.label : vid;
-      let valStr = 'Falta';
-      if (vid === 'dosageGt') valStr = rl.dosageGt !== null ? `${rl.dosageGt.toFixed(1)} g/t` : 'Falta';
-      else if (vid === 'kgPerHour') valStr = rl.kgPerHour !== null ? `${rl.kgPerHour.toFixed(2)} kg/h` : 'Falta';
-      else if (vid === 'kgPerDay') valStr = rl.kgPerDay !== null ? `${rl.kgPerDay.toFixed(1)} kg/d` : 'Falta';
-      else if (vid === 'concentrationPct')
-        valStr = rl.concentrationPct !== null ? `${rl.concentrationPct.toFixed(1)} %` : '—';
-      else if (vid === 'solutionLph') valStr = rl.solutionLph !== null ? `${rl.solutionLph.toFixed(1)} L/h` : '—';
-      data[`B${r}`] = valStr;
+      data[`B${r}`] = resolveBalanceVariableValue(solved, balanceState, mode, targetId, vid);
+      cellBindings[`B${r}`] = { mode, targetId, varId: vid };
     });
     return {
       title: `Reactivo: ${rl.reagentName} → ${rl.targetTag}`,
       rows: vars.length,
       cols: 2,
       data,
+      cellBindings,
     };
   }
 
@@ -1156,19 +1215,15 @@ export function buildLinkedCajetinData(
       const r = i + 1;
       const meta = varMeta.find((v) => v.id === vid);
       data[`A${r}`] = meta ? meta.label : vid;
-      let valStr = 'Falta';
-      if (vid === 'installedKw') valStr = el.installedKw !== null ? `${el.installedKw.toFixed(1)} kW` : 'Falta';
-      else if (vid === 'loadFactorPct') valStr = `${el.loadFactorPct.toFixed(0)} %`;
-      else if (vid === 'operatingKw') valStr = el.operatingKw !== null ? `${el.operatingKw.toFixed(1)} kW` : 'Falta';
-      else if (vid === 'kwhPerDay') valStr = el.kwhPerDay !== null ? `${el.kwhPerDay.toFixed(0)} kWh/d` : '—';
-      else if (vid === 'kwhPerTon') valStr = el.kwhPerTon !== null ? `${el.kwhPerTon.toFixed(2)} kWh/t` : '—';
-      data[`B${r}`] = valStr;
+      data[`B${r}`] = resolveBalanceVariableValue(solved, balanceState, mode, targetId, vid);
+      cellBindings[`B${r}`] = { mode, targetId, varId: vid };
     });
     return {
       title: `Potencia: ${el.tag}`,
       rows: vars.length,
       cols: 2,
       data,
+      cellBindings,
     };
   }
 

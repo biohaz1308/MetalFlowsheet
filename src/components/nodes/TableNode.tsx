@@ -1,9 +1,19 @@
 import React, { memo, useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { Handle, Position, NodeProps, NodeResizer } from '@xyflow/react';
-import { TableNodeData } from '../../types/equipment';
+import { TableNodeData, TableCellBinding, MassBalanceState } from '../../types/equipment';
 import { evaluateFormula } from '../../utils/formulaEvaluator';
-import { Table as TableIcon, Calculator, Edit3, Check, X } from 'lucide-react';
+import {
+  BALANCE_CAJETIN_VARIABLES,
+  resolveBalanceVariableValue,
+  SolvedMassBalance,
+} from '../../utils/massBalanceSolver';
+import { Table as TableIcon, Calculator, Edit3, Check, X, Zap, Plus, Unlink } from 'lucide-react';
+
+interface BalanceSnapshot {
+  solved: SolvedMassBalance;
+  state: MassBalanceState;
+}
 
 export const TableNode: React.FC<NodeProps> = memo(({ id, data, selected }) => {
   const nodeData = data as unknown as TableNodeData;
@@ -12,17 +22,30 @@ export const TableNode: React.FC<NodeProps> = memo(({ id, data, selected }) => {
   const [rows, setRows] = useState(nodeData.rows || 3);
   const [cols, setCols] = useState(nodeData.cols || 2);
   const [gridData, setGridData] = useState<Record<string, string>>(() => nodeData.data || {});
+  const [cellBindings, setCellBindings] = useState<Record<string, TableCellBinding>>(
+    () => nodeData.cellBindings || {}
+  );
 
   // Modal editing states
   const [isModalOpen, setIsModalOpen] = useState(false);
-  const [modalActiveCell, setModalActiveCell] = useState<string>('A1');
+  const [modalActiveCell, setModalActiveCell] = useState<string>('B1');
   const [draftTitle, setDraftTitle] = useState(title);
   const [draftRows, setDraftRows] = useState(rows);
   const [draftCols, setDraftCols] = useState(cols);
   const [draftGrid, setDraftGrid] = useState<Record<string, string>>(gridData);
+  const [draftBindings, setDraftBindings] = useState<Record<string, TableCellBinding>>(cellBindings);
+
+  // Per-cell Balance Variable Picker states
+  const [balanceSnap, setBalanceSnap] = useState<BalanceSnapshot | null>(null);
+  const [pickerMode, setPickerMode] = useState<'mass' | 'water' | 'reagents' | 'electrical'>(
+    nodeData.linkedBalanceMode || 'mass'
+  );
+  const [pickerTargetId, setPickerTargetId] = useState<string>(nodeData.linkedStreamId || '');
+  const [pickerVarId, setPickerVarId] = useState<string>('slurryMass');
+  const [autoFillLabel, setAutoFillLabel] = useState<boolean>(true);
 
   // Compact engineering table dimensions
-  const defaultW = Math.max(120, cols * 65);
+  const defaultW = Math.max(150, cols * 78);
   const defaultH = 22 + rows * 20;
 
   const [dimensions, setDimensions] = useState({
@@ -35,13 +58,37 @@ export const TableNode: React.FC<NodeProps> = memo(({ id, data, selected }) => {
     if (nodeData.rows !== undefined) setRows(nodeData.rows);
     if (nodeData.cols !== undefined) setCols(nodeData.cols);
     if (nodeData.data !== undefined) setGridData(nodeData.data);
+    if (nodeData.cellBindings !== undefined) setCellBindings(nodeData.cellBindings);
     if (nodeData.width && nodeData.height) {
       setDimensions({
-        width: nodeData.width !== 260 ? nodeData.width : Math.max(120, (nodeData.cols || 2) * 65),
+        width: nodeData.width !== 260 ? nodeData.width : Math.max(150, (nodeData.cols || 2) * 78),
         height: nodeData.height !== 180 ? nodeData.height : 22 + (nodeData.rows || 3) * 20,
       });
     }
   }, [nodeData]);
+
+  const getTargetOptions = (
+    snap: BalanceSnapshot | null,
+    mode: 'mass' | 'water' | 'reagents' | 'electrical'
+  ): { id: string; label: string }[] => {
+    if (!snap) return [];
+    if (mode === 'reagents') {
+      return snap.solved.reagentLines.map((r) => ({
+        id: r.edgeId,
+        label: `${r.reagentName} → ${r.targetTag}`,
+      }));
+    }
+    if (mode === 'electrical') {
+      return snap.solved.electricalItems.map((e) => ({
+        id: e.nodeId,
+        label: `${e.tag} · ${e.name}`,
+      }));
+    }
+    return snap.solved.streams.map((s) => ({
+      id: s.edgeId,
+      label: `${s.code}: ${s.label}`,
+    }));
+  };
 
   // Listen for open-editor event from PropertiesPanel
   useEffect(() => {
@@ -52,15 +99,105 @@ export const TableNode: React.FC<NodeProps> = memo(({ id, data, selected }) => {
     };
     window.addEventListener('metalflow:open-table-editor' as any, handleOpenEditor);
     return () => window.removeEventListener('metalflow:open-table-editor' as any, handleOpenEditor);
-  }, [id, title, rows, cols, gridData]);
+  }, [id, title, rows, cols, gridData, cellBindings]);
 
   const openEditorModal = () => {
+    const snap = ((window as any).__metalflowBalanceSnapshot as BalanceSnapshot | undefined) || null;
+    setBalanceSnap(snap);
     setDraftTitle(title);
     setDraftRows(rows);
     setDraftCols(cols);
     setDraftGrid({ ...gridData });
-    setModalActiveCell('A1');
+    const initialBindings = { ...(nodeData.cellBindings || cellBindings || {}) };
+    setDraftBindings(initialBindings);
+
+    const initialCell = cols >= 2 ? 'B1' : 'A1';
+    setModalActiveCell(initialCell);
+
+    const initMode = initialBindings[initialCell]?.mode || nodeData.linkedBalanceMode || 'mass';
+    setPickerMode(initMode);
+    const opts = getTargetOptions(snap, initMode);
+    const initTarget =
+      initialBindings[initialCell]?.targetId || nodeData.linkedStreamId || opts[0]?.id || '';
+    setPickerTargetId(initTarget);
+    const varsForMode = BALANCE_CAJETIN_VARIABLES[initMode];
+    setPickerVarId(initialBindings[initialCell]?.varId || varsForMode[0]?.id || 'tms');
+
     setIsModalOpen(true);
+  };
+
+  const handleSelectModalCell = (cellKey: string) => {
+    setModalActiveCell(cellKey);
+    const existing = draftBindings[cellKey];
+    if (existing) {
+      setPickerMode(existing.mode);
+      setPickerTargetId(existing.targetId);
+      setPickerVarId(existing.varId);
+    }
+  };
+
+  const handleAssignBalanceVariableToCell = (targetCellKey?: string, forceAddRow = false) => {
+    if (!balanceSnap || !pickerTargetId || !pickerVarId) return;
+    const varMeta = BALANCE_CAJETIN_VARIABLES[pickerMode].find((v) => v.id === pickerVarId);
+    const liveVal = resolveBalanceVariableValue(
+      balanceSnap.solved,
+      balanceSnap.state,
+      pickerMode,
+      pickerTargetId,
+      pickerVarId
+    );
+
+    const nextGrid = { ...draftGrid };
+    const nextBindings = { ...draftBindings };
+
+    if (forceAddRow) {
+      const newRowNum = Math.min(16, draftRows + 1);
+      if (newRowNum > draftRows) setDraftRows(newRowNum);
+      const valCol = draftCols >= 2 ? 'B' : 'A';
+      const newValKey = `${valCol}${newRowNum}`;
+      if (draftCols >= 2 && varMeta) {
+        nextGrid[`A${newRowNum}`] = varMeta.label;
+      }
+      nextGrid[newValKey] = liveVal;
+      nextBindings[newValKey] = {
+        mode: pickerMode,
+        targetId: pickerTargetId,
+        varId: pickerVarId,
+      };
+      setDraftGrid(nextGrid);
+      setDraftBindings(nextBindings);
+      setModalActiveCell(newValKey);
+      return;
+    }
+
+    const cellKey = targetCellKey || modalActiveCell;
+    const hadBinding = !!nextBindings[cellKey];
+    nextGrid[cellKey] = liveVal;
+    nextBindings[cellKey] = {
+      mode: pickerMode,
+      targetId: pickerTargetId,
+      varId: pickerVarId,
+    };
+
+    // Auto-fill column A label when assigning to column B (if A is empty or replacing a previously bound row)
+    if (autoFillLabel && varMeta) {
+      const matchB = /^B(\d+)$/.exec(cellKey);
+      if (matchB) {
+        const labelKey = `A${matchB[1]}`;
+        if (!nextGrid[labelKey]?.trim() || hadBinding) {
+          nextGrid[labelKey] = varMeta.label;
+        }
+      }
+    }
+
+    setDraftGrid(nextGrid);
+    setDraftBindings(nextBindings);
+  };
+
+  const handleUnlinkCell = (cellKey: string) => {
+    const nextBindings = { ...draftBindings };
+    delete nextBindings[cellKey];
+    setDraftBindings(nextBindings);
   };
 
   const handleApplyModal = () => {
@@ -68,9 +205,10 @@ export const TableNode: React.FC<NodeProps> = memo(({ id, data, selected }) => {
     setRows(draftRows);
     setCols(draftCols);
     setGridData(draftGrid);
+    setCellBindings(draftBindings);
 
-    const newW = Math.max(120, draftCols * 65);
-    const newH = 22 + draftRows * 20;
+    const newW = Math.max(dimensions.width, Math.max(155, draftCols * 78));
+    const newH = 22 + draftRows * 21;
     setDimensions({ width: newW, height: newH });
 
     window.dispatchEvent(
@@ -82,6 +220,8 @@ export const TableNode: React.FC<NodeProps> = memo(({ id, data, selected }) => {
             rows: draftRows,
             cols: draftCols,
             data: draftGrid,
+            cellBindings: draftBindings,
+            customCellMode: true,
             width: newW,
             height: newH,
           },
@@ -96,6 +236,10 @@ export const TableNode: React.FC<NodeProps> = memo(({ id, data, selected }) => {
   };
 
   const getColLetter = (index: number) => String.fromCharCode(65 + index);
+  const getBindingLabel = (b: TableCellBinding) => {
+    const meta = BALANCE_CAJETIN_VARIABLES[b.mode]?.find((v) => v.id === b.varId);
+    return meta ? meta.label : b.varId;
+  };
 
   return (
     <>
@@ -208,6 +352,7 @@ export const TableNode: React.FC<NodeProps> = memo(({ id, data, selected }) => {
                       const colLetter = getColLetter(cIdx);
                       const cellKey = `${colLetter}${rowNum}`;
                       const rawVal = gridData[cellKey] || '';
+                      const binding = cellBindings[cellKey];
                       const isFormula = rawVal.startsWith('=');
                       const displayVal = isFormula ? evaluateFormula(rawVal, gridData) : rawVal;
                       const isNumeric = !isNaN(Number(displayVal)) && String(displayVal).trim() !== '';
@@ -216,18 +361,27 @@ export const TableNode: React.FC<NodeProps> = memo(({ id, data, selected }) => {
                         <td
                           key={cIdx}
                           className="p-0 border-r border-slate-300 last:border-r-0 relative"
-                          title={`${cellKey}: ${rawVal || '-'}${isFormula ? ` (Fórmula: ${rawVal})` : ''}`}
+                          title={`${cellKey}: ${rawVal || '-'}${
+                            binding
+                              ? ` (Vinculado en vivo: ${getBindingLabel(binding)})`
+                              : isFormula
+                              ? ` (Fórmula: ${rawVal})`
+                              : ''
+                          }`}
                         >
                           <div
                             className={`w-full h-full px-1.5 py-0.5 text-[10px] truncate leading-tight flex items-center ${
-                              isNumeric
+                              isNumeric || binding
                                 ? 'justify-end font-mono font-medium text-slate-900'
                                 : 'justify-start text-slate-800 font-normal'
                             }`}
                           >
                             {displayVal}
                           </div>
-                          {isFormula && (
+                          {binding && (
+                            <span className="absolute top-0.5 right-0.5 w-1 h-1 bg-emerald-500 rounded-full opacity-75" />
+                          )}
+                          {!binding && isFormula && (
                             <span className="absolute top-0.5 right-0.5 w-1 h-1 bg-blue-500 rounded-full opacity-60" />
                           )}
                         </td>
@@ -302,7 +456,7 @@ export const TableNode: React.FC<NodeProps> = memo(({ id, data, selected }) => {
                       </button>
                       <span className="flex-1 text-center text-xs font-semibold">{draftRows}</span>
                       <button
-                        onClick={() => setDraftRows((r) => Math.min(10, r + 1))}
+                        onClick={() => setDraftRows((r) => Math.min(16, r + 1))}
                         className="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs"
                       >
                         +
@@ -332,6 +486,135 @@ export const TableNode: React.FC<NodeProps> = memo(({ id, data, selected }) => {
                   </div>
                 </div>
 
+                {/* Per-Cell Live Balance Variable Picker */}
+                {balanceSnap && (
+                  <div className="bg-cyan-50/80 border border-cyan-200 rounded-lg p-2.5 space-y-2">
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <div className="flex items-center gap-1.5">
+                        <Zap size={13} className="text-cyan-700 shrink-0" />
+                        <span className="text-[11px] font-bold text-cyan-950">
+                          Insertar Variable Calculada del Balance en celda{' '}
+                          <span className="px-1.5 py-0.5 bg-white border border-cyan-300 rounded font-mono text-blue-700">
+                            {modalActiveCell}
+                          </span>
+                        </span>
+                      </div>
+                      <label className="flex items-center gap-1 text-[10px] text-cyan-900 font-medium cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={autoFillLabel}
+                          onChange={(e) => setAutoFillLabel(e.target.checked)}
+                          className="accent-cyan-700 rounded"
+                        />
+                        <span>Auto-llenar nombre en col. A</span>
+                      </label>
+                    </div>
+
+                    <div className="grid grid-cols-12 gap-2">
+                      {/* Balance Mode */}
+                      <div className="col-span-3">
+                        <label className="text-[10px] font-semibold text-slate-600 block mb-0.5">
+                          Balance
+                        </label>
+                        <select
+                          value={pickerMode}
+                          onChange={(e) => {
+                            const nextMode = e.target.value as 'mass' | 'water' | 'reagents' | 'electrical';
+                            setPickerMode(nextMode);
+                            const nextOpts = getTargetOptions(balanceSnap, nextMode);
+                            setPickerTargetId(nextOpts[0]?.id || '');
+                            setPickerVarId(BALANCE_CAJETIN_VARIABLES[nextMode][0]?.id || 'tms');
+                          }}
+                          className="w-full px-2 py-1 text-[11px] bg-white border border-cyan-300 rounded font-semibold text-slate-800 outline-none focus:border-blue-500"
+                        >
+                          <option value="mass">Masa y Pulpa</option>
+                          <option value="water">Agua</option>
+                          <option value="reagents">Reactivos</option>
+                          <option value="electrical">Electricidad (kW)</option>
+                        </select>
+                      </div>
+
+                      {/* Target Stream / Reagent / Equipment */}
+                      <div className="col-span-4">
+                        <label className="text-[10px] font-semibold text-slate-600 block mb-0.5">
+                          {pickerMode === 'electrical'
+                            ? 'Equipo'
+                            : pickerMode === 'reagents'
+                            ? 'Línea de Reactivo'
+                            : 'Corriente'}
+                        </label>
+                        <select
+                          value={pickerTargetId}
+                          onChange={(e) => setPickerTargetId(e.target.value)}
+                          className="w-full px-2 py-1 text-[11px] bg-white border border-cyan-300 rounded font-medium text-slate-800 outline-none focus:border-blue-500"
+                        >
+                          {getTargetOptions(balanceSnap, pickerMode).length === 0 ? (
+                            <option value="">(Sin corrientes aún)</option>
+                          ) : (
+                            getTargetOptions(balanceSnap, pickerMode).map((opt) => (
+                              <option key={opt.id} value={opt.id}>
+                                {opt.label}
+                              </option>
+                            ))
+                          )}
+                        </select>
+                      </div>
+
+                      {/* Variable Selector with Live Calculated Preview */}
+                      <div className="col-span-5">
+                        <label className="text-[10px] font-semibold text-slate-600 block mb-0.5">
+                          Variable Calculada (en vivo)
+                        </label>
+                        <select
+                          value={pickerVarId}
+                          onChange={(e) => setPickerVarId(e.target.value)}
+                          className="w-full px-2 py-1 text-[11px] bg-white border border-cyan-300 rounded font-semibold text-slate-900 outline-none focus:border-blue-500"
+                        >
+                          {BALANCE_CAJETIN_VARIABLES[pickerMode].map((v) => {
+                            const preview = pickerTargetId
+                              ? resolveBalanceVariableValue(
+                                  balanceSnap.solved,
+                                  balanceSnap.state,
+                                  pickerMode,
+                                  pickerTargetId,
+                                  v.id
+                                )
+                              : '—';
+                            return (
+                              <option key={v.id} value={v.id}>
+                                {v.label} ({v.unit}) → {preview}
+                              </option>
+                            );
+                          })}
+                        </select>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2 pt-0.5">
+                      <button
+                        type="button"
+                        disabled={!pickerTargetId}
+                        onClick={() => handleAssignBalanceVariableToCell(modalActiveCell, false)}
+                        className="px-2.5 py-1 bg-cyan-700 hover:bg-cyan-800 disabled:opacity-40 text-white rounded text-[11px] font-bold flex items-center gap-1 transition-colors cursor-pointer"
+                        title={`Colocar esta variable en la celda seleccionada (${modalActiveCell})`}
+                      >
+                        <Zap size={12} />
+                        <span>Asignar a celda {modalActiveCell}</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!pickerTargetId || draftRows >= 16}
+                        onClick={() => handleAssignBalanceVariableToCell(undefined, true)}
+                        className="px-2.5 py-1 bg-white hover:bg-cyan-100 disabled:opacity-40 text-cyan-800 border border-cyan-300 rounded text-[11px] font-bold flex items-center gap-1 transition-colors cursor-pointer"
+                        title="Agregar automáticamente una fila nueva con el nombre en col. A y el valor en vivo en col. B"
+                      >
+                        <Plus size={12} />
+                        <span>+ Agregar fila con esta variable</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+
                 {/* Excel Formula Bar */}
                 <div className="bg-slate-50 border border-slate-300 rounded-lg p-2.5 space-y-2">
                   <div className="flex items-center gap-2">
@@ -344,6 +627,9 @@ export const TableNode: React.FC<NodeProps> = memo(({ id, data, selected }) => {
                       value={draftGrid[modalActiveCell] || ''}
                       onChange={(e) => {
                         setDraftGrid({ ...draftGrid, [modalActiveCell]: e.target.value });
+                        if (draftBindings[modalActiveCell]) {
+                          handleUnlinkCell(modalActiveCell);
+                        }
                       }}
                       placeholder="Escribe un valor o fórmula (ej. 6339.069, =A1/B1, =SUM(A1:A4))"
                       className="flex-1 px-2.5 py-1 text-xs border border-slate-300 rounded bg-white outline-none focus:border-blue-500 font-mono"
@@ -354,25 +640,37 @@ export const TableNode: React.FC<NodeProps> = memo(({ id, data, selected }) => {
                   <div className="flex items-center gap-1.5 flex-wrap">
                     <span className="text-[10px] text-slate-400 font-medium">Fórmulas rápidas:</span>
                     <button
-                      onClick={() => setDraftGrid({ ...draftGrid, [modalActiveCell]: '=A1/B1' })}
+                      onClick={() => {
+                        setDraftGrid({ ...draftGrid, [modalActiveCell]: '=A1/B1' });
+                        handleUnlinkCell(modalActiveCell);
+                      }}
                       className="px-2 py-0.5 bg-white border border-slate-200 hover:border-blue-400 hover:text-blue-600 rounded text-[10px] font-mono transition-colors"
                     >
                       =A1/B1 (División)
                     </button>
                     <button
-                      onClick={() => setDraftGrid({ ...draftGrid, [modalActiveCell]: '=A1*B1' })}
+                      onClick={() => {
+                        setDraftGrid({ ...draftGrid, [modalActiveCell]: '=A1*B1' });
+                        handleUnlinkCell(modalActiveCell);
+                      }}
                       className="px-2 py-0.5 bg-white border border-slate-200 hover:border-blue-400 hover:text-blue-600 rounded text-[10px] font-mono transition-colors"
                     >
                       =A1*B1 (Multiplicación)
                     </button>
                     <button
-                      onClick={() => setDraftGrid({ ...draftGrid, [modalActiveCell]: '=SUM(A1:A3)' })}
+                      onClick={() => {
+                        setDraftGrid({ ...draftGrid, [modalActiveCell]: '=SUM(A1:A3)' });
+                        handleUnlinkCell(modalActiveCell);
+                      }}
                       className="px-2 py-0.5 bg-white border border-slate-200 hover:border-blue-400 hover:text-blue-600 rounded text-[10px] font-mono transition-colors"
                     >
                       =SUM(A1:A3)
                     </button>
                     <button
-                      onClick={() => setDraftGrid({ ...draftGrid, [modalActiveCell]: '=A1*0.85' })}
+                      onClick={() => {
+                        setDraftGrid({ ...draftGrid, [modalActiveCell]: '=A1*0.85' });
+                        handleUnlinkCell(modalActiveCell);
+                      }}
                       className="px-2 py-0.5 bg-white border border-slate-200 hover:border-blue-400 hover:text-blue-600 rounded text-[10px] font-mono transition-colors"
                     >
                       =A1*0.85 (85%)
@@ -406,13 +704,14 @@ export const TableNode: React.FC<NodeProps> = memo(({ id, data, selected }) => {
                               const cellKey = `${colLetter}${rowNum}`;
                               const isSelected = modalActiveCell === cellKey;
                               const cellVal = draftGrid[cellKey] || '';
+                              const binding = draftBindings[cellKey];
                               const isFormula = cellVal.startsWith('=');
                               const evalVal = isFormula ? evaluateFormula(cellVal, draftGrid) : cellVal;
 
                               return (
                                 <td
                                   key={cIdx}
-                                  onClick={() => setModalActiveCell(cellKey)}
+                                  onClick={() => handleSelectModalCell(cellKey)}
                                   className={`p-1 border-r border-slate-200 last:border-r-0 transition-colors ${
                                     isSelected ? 'bg-blue-100/60 ring-2 ring-blue-600 ring-inset' : 'hover:bg-slate-50'
                                   }`}
@@ -420,14 +719,36 @@ export const TableNode: React.FC<NodeProps> = memo(({ id, data, selected }) => {
                                   <input
                                     type="text"
                                     value={cellVal}
-                                    onFocus={() => setModalActiveCell(cellKey)}
+                                    onFocus={() => handleSelectModalCell(cellKey)}
                                     onChange={(e) => {
                                       setDraftGrid({ ...draftGrid, [cellKey]: e.target.value });
+                                      if (binding) handleUnlinkCell(cellKey);
                                     }}
                                     placeholder={`Celda ${cellKey}`}
-                                    className="w-full px-1.5 py-1 bg-white border border-slate-200 rounded text-xs outline-none focus:border-blue-500 text-slate-800"
+                                    className={`w-full px-1.5 py-1 bg-white border rounded text-xs outline-none focus:border-blue-500 text-slate-800 ${
+                                      binding ? 'border-emerald-400 font-mono font-semibold text-emerald-900' : 'border-slate-200'
+                                    }`}
                                   />
-                                  {isFormula && (
+                                  {binding && (
+                                    <div className="flex items-center justify-between gap-1 mt-0.5 px-1">
+                                      <span className="text-[9px] font-bold text-emerald-700 truncate flex items-center gap-0.5">
+                                        <Zap size={8} className="shrink-0" />
+                                        {getBindingLabel(binding)}
+                                      </span>
+                                      <button
+                                        type="button"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          handleUnlinkCell(cellKey);
+                                        }}
+                                        className="text-slate-400 hover:text-red-500 shrink-0 cursor-pointer"
+                                        title="Desvincular celda del Balance"
+                                      >
+                                        <Unlink size={9} />
+                                      </button>
+                                    </div>
+                                  )}
+                                  {!binding && isFormula && (
                                     <div className="text-[9px] font-mono text-emerald-700 mt-0.5 truncate px-1">
                                       = {evalVal}
                                     </div>

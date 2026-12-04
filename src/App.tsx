@@ -45,7 +45,11 @@ import { TitleBlockNode } from './components/nodes/TitleBlockNode';
 import { StageSectionNode } from './components/nodes/StageSectionNode';
 import { LayersPanel } from './components/canvas/LayersPanel';
 import { MassBalanceView } from './components/balance/MassBalanceView';
-import { solveMassBalance, buildLinkedCajetinData } from './utils/massBalanceSolver';
+import {
+  solveMassBalance,
+  buildLinkedCajetinData,
+  resolveBalanceVariableValue,
+} from './utils/massBalanceSolver';
 import { FLOWSHEET_TEMPLATES, FlowsheetTemplate } from './data/templates';
 import { EQUIPMENT_CATALOG, STREAM_TYPES } from './data/equipmentCatalog';
 import {
@@ -60,6 +64,7 @@ import {
   FlowsheetLayer,
   DEFAULT_LAYERS,
   MassBalanceState,
+  TableCellBinding,
 } from './types/equipment';
 import {
   exportToPng,
@@ -616,6 +621,21 @@ function FlowsheetEditor() {
     [nodes, edges, massBalance]
   );
 
+  // Stage frames visibility toggle (hide/show dashed ÁREA 1000/2000 frames cleanly while working)
+  const [showStages, setShowStages] = useState<boolean>(true);
+  const stageCount = useMemo(
+    () => nodes.filter((n) => n.type === 'stage').length,
+    [nodes]
+  );
+
+  // Publish live balance snapshot so Cajetín Excel modal (TableNode) can offer per-cell live variable selection
+  useEffect(() => {
+    (window as any).__metalflowBalanceSnapshot = {
+      solved: solvedBalance,
+      state: massBalance,
+    };
+  }, [solvedBalance, massBalance]);
+
   // Compute ReactFlow visible/locked nodes and edges from active layers
   const layerMap = useMemo(() => {
     const map = new Map<string, FlowsheetLayer>();
@@ -635,6 +655,7 @@ function FlowsheetEditor() {
         return {
           ...n,
           zIndex: -10,
+          hidden: !showStages,
         };
       }
       const lid = (n.data as any)?.layerId || 'layer_base';
@@ -653,7 +674,26 @@ function FlowsheetEditor() {
       let finalData = n.data;
       if (n.type === 'table') {
         const tbl = n.data as any;
-        if (tbl?.linkedStreamId && tbl?.linkedBalanceMode) {
+        const bindings = tbl?.cellBindings as Record<string, TableCellBinding> | undefined;
+        const hasCellBindings = bindings && Object.keys(bindings).length > 0;
+
+        if (hasCellBindings && (tbl.customCellMode || !tbl.linkedStreamId)) {
+          // Evaluate each individually bound cell live without overwriting user's custom rows/formulas
+          const syncedData = { ...(tbl.data || {}) };
+          Object.entries(bindings).forEach(([cellKey, b]) => {
+            syncedData[cellKey] = resolveBalanceVariableValue(
+              solvedBalance,
+              massBalance,
+              b.mode,
+              b.targetId,
+              b.varId
+            );
+          });
+          finalData = {
+            ...tbl,
+            data: syncedData,
+          };
+        } else if (tbl?.linkedStreamId && tbl?.linkedBalanceMode) {
           const live = buildLinkedCajetinData(
             solvedBalance,
             massBalance,
@@ -667,6 +707,7 @@ function FlowsheetEditor() {
               rows: live.rows,
               cols: live.cols,
               data: live.data,
+              cellBindings: live.cellBindings,
             };
           }
         }
@@ -680,7 +721,7 @@ function FlowsheetEditor() {
         selectable: !isLocked,
       };
     });
-  }, [nodes, layerMap, allLayersVisible, activeLayerId, solvedBalance, massBalance]);
+  }, [nodes, layerMap, allLayersVisible, activeLayerId, solvedBalance, massBalance, showStages]);
 
   const renderedEdges = useMemo(() => {
     const hiddenNodeIds = new Set(renderedNodes.filter((n) => n.hidden).map((n) => n.id));
@@ -1557,22 +1598,39 @@ function FlowsheetEditor() {
   );
 
   // Helper: place any newly created element right in the center of the user's current visible canvas!
+  // If canvas is unmounted (e.g. triggered from the Balance tab), fall back to the centroid of existing process nodes.
   const getViewportCenterPosition = useCallback(
     (itemW = 140, itemH = 100) => {
       if (reactFlowWrapper.current) {
         const rect = reactFlowWrapper.current.getBoundingClientRect();
-        const flowPos = screenToFlowPosition({
-          x: rect.left + rect.width / 2,
-          y: rect.top + rect.height / 2,
-        });
+        if (rect.width > 0 && rect.height > 0) {
+          const flowPos = screenToFlowPosition({
+            x: rect.left + rect.width / 2,
+            y: rect.top + rect.height / 2,
+          });
+          return {
+            x: Math.round(flowPos.x - itemW / 2 + (Math.random() * 24 - 12)),
+            y: Math.round(flowPos.y - itemH / 2 + (Math.random() * 24 - 12)),
+          };
+        }
+      }
+      // Fallback when Flowsheet canvas is unmounted: center over existing flowsheet equipment
+      const contentNodes = nodes.filter(
+        (n) => n.type !== 'titleblock' && n.type !== 'stage' && n.type !== 'table'
+      );
+      if (contentNodes.length > 0) {
+        const xs = contentNodes.map((n) => n.position.x);
+        const ys = contentNodes.map((n) => n.position.y);
+        const cx = (Math.min(...xs) + Math.max(...xs)) / 2;
+        const cy = (Math.min(...ys) + Math.max(...ys)) / 2;
         return {
-          x: Math.round(flowPos.x - itemW / 2 + (Math.random() * 24 - 12)),
-          y: Math.round(flowPos.y - itemH / 2 + (Math.random() * 24 - 12)),
+          x: Math.round(cx - itemW / 2),
+          y: Math.round(cy - itemH / 2),
         };
       }
       return { x: 450, y: 250 };
     },
-    [screenToFlowPosition]
+    [screenToFlowPosition, nodes]
   );
 
   // Add Multi-Stage Dashed Sheet / Section Frame to the Right or Left
@@ -1583,6 +1641,7 @@ function FlowsheetEditor() {
       referenceStageId?: string
     ) => {
       takeSnapshot();
+      setShowStages(true);
       const STAGE_W = 920;
       const STAGE_H = 660;
       const GAP = 24;
@@ -1767,12 +1826,13 @@ function FlowsheetEditor() {
     setNodes((nds) => nds.concat(newTitleBlockNode));
   };
 
-  // Add Cajetín / Table directly by click (placed in current visible viewport center + supports Balance live links!)
+  // Add Cajetín / Table directly by click (placed right beside target stream/equipment or in visible circuit center!)
   const handleAddTable = (preset: {
     rows: number;
     cols: number;
     title: string;
     data?: Record<string, string>;
+    cellBindings?: Record<string, TableCellBinding>;
     layerId?: string;
     linkedStreamId?: string;
     linkedBalanceMode?: 'mass' | 'water' | 'reagents' | 'electrical';
@@ -1781,9 +1841,55 @@ function FlowsheetEditor() {
   }) => {
     takeSnapshot();
     const targetLayerId = preset.layerId || activeLayerId;
-    const w = Math.max(165, (preset.cols || 2) * 78);
+    const w = Math.max(175, (preset.cols || 2) * 82);
     const h = 24 + (preset.rows || 3) * 21;
-    const pos = getViewportCenterPosition(w, h);
+
+    // Smart placement:
+    // 1) If linked to a stream (edge), place right beside that stream's midpoint!
+    // 2) If linked to an equipment node (e.g. electrical), place right beside that node!
+    // 3) Otherwise place in current viewport center (or circuit centroid when called from Balance tab).
+    let pos = getViewportCenterPosition(w, h);
+    if (preset.linkedStreamId) {
+      const targetEdge = edges.find((e) => e.id === preset.linkedStreamId);
+      if (targetEdge) {
+        const srcNode = nodes.find((n) => n.id === targetEdge.source);
+        const tgtNode = nodes.find((n) => n.id === targetEdge.target);
+        if (srcNode && tgtNode) {
+          const srcW = (srcNode.data as any)?.width || 90;
+          const srcH = (srcNode.data as any)?.height || 70;
+          const tgtW = (tgtNode.data as any)?.width || 90;
+          const tgtH = (tgtNode.data as any)?.height || 70;
+          const midX = (srcNode.position.x + srcW / 2 + tgtNode.position.x + tgtW / 2) / 2;
+          const midY = (srcNode.position.y + srcH / 2 + tgtNode.position.y + tgtH / 2) / 2;
+          pos = {
+            x: Math.round(midX - w / 2),
+            y: Math.round(midY - h - 22),
+          };
+        }
+      } else {
+        const targetNode = nodes.find((n) => n.id === preset.linkedStreamId);
+        if (targetNode) {
+          const nodeW = (targetNode.data as any)?.width || 95;
+          pos = {
+            x: Math.round(targetNode.position.x + nodeW + 18),
+            y: Math.round(targetNode.position.y - 10),
+          };
+        }
+      }
+    }
+
+    // Avoid overlapping an existing Cajetín at the exact same coordinates
+    const existingTables = nodes.filter((n) => n.type === 'table');
+    let attempts = 0;
+    while (
+      attempts < 8 &&
+      existingTables.some(
+        (t) => Math.abs(t.position.x - pos.x) < 32 && Math.abs(t.position.y - pos.y) < 28
+      )
+    ) {
+      pos = { x: pos.x + 28, y: pos.y + 26 };
+      attempts += 1;
+    }
 
     // If inserting a linked Cajetín for a specific layer (e.g. Water Balance -> layer_reagents), make sure that layer is active/visible
     if (preset.layerId && preset.layerId !== activeLayerId) {
@@ -1807,6 +1913,7 @@ function FlowsheetEditor() {
           A3: 'Relación L/S',
           B3: '=B2/B1',
         },
+        cellBindings: preset.cellBindings,
         headerBg:
           preset.headerBg ||
           (preset.linkedBalanceMode === 'water'
@@ -2692,6 +2799,9 @@ function FlowsheetEditor() {
         totalLayerCount={layers.length}
         missingBalanceCount={missingBalanceCount}
         onAddStage={(dir, preset) => handleAddStage(dir, preset)}
+        showStages={showStages}
+        stageCount={stageCount}
+        onToggleStages={() => setShowStages((v) => !v)}
       />
 
       {/* Save Notification Toast */}
@@ -2845,6 +2955,9 @@ function FlowsheetEditor() {
             onRenameLayer={handleRenameLayer}
             nodes={nodes}
             edges={edges}
+            showStages={showStages}
+            stageCount={stageCount}
+            onToggleStages={() => setShowStages((v) => !v)}
           />
 
           {/* Active Non-Base Layer Indicator Banner */}

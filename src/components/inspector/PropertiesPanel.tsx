@@ -1078,6 +1078,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                         linkedBalanceMode: undefined,
                         linkedStreamId: undefined,
                         linkedVariables: undefined,
+                        customCellMode: false,
                       });
                       return;
                     }
@@ -1088,7 +1089,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                         ? ['dosageGt', 'kgPerHour', 'kgPerDay']
                         : mode === 'electrical'
                         ? ['installedKw', 'operatingKw', 'kwhPerDay']
-                        : ['tms', 'solidsPct', 'waterFlow', 'slurryVolume'];
+                        : ['tms', 'solidsPct', 'waterFlow', 'slurryMass', 'slurryDensity'];
 
                     const firstId =
                       mode === 'reagents'
@@ -1104,8 +1105,9 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                           linkedBalanceMode: mode,
                           linkedStreamId: firstId,
                           linkedVariables: defaultVars,
+                          customCellMode: false,
                           ...built,
-                          width: 175,
+                          width: 185,
                           height: 24 + built.rows * 21,
                           headerBg:
                             mode === 'water'
@@ -1167,8 +1169,9 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                     onUpdateNodeData(node.id, {
                       linkedStreamId: nextTargetId,
                       linkedVariables: nextVars,
+                      customCellMode: false,
                       ...built,
-                      width: Math.max(tblData.width || 175, 175),
+                      width: Math.max(tblData.width || 185, 185),
                       height: 24 + built.rows * 21,
                     });
                   } else {

@@ -30,6 +30,9 @@ interface LayersPanelProps {
   onRenameLayer: (layerId: string, newName: string) => void;
   nodes: Node[];
   edges: Edge[];
+  showStages?: boolean;
+  stageCount?: number;
+  onToggleStages?: () => void;
 }
 
 const LAYER_COLORS = [
@@ -58,6 +61,9 @@ export const LayersPanel: React.FC<LayersPanelProps> = ({
   onRenameLayer,
   nodes,
   edges,
+  showStages = true,
+  stageCount = 0,
+  onToggleStages,
 }) => {
   const [isAdding, setIsAdding] = useState(false);
   const [newName, setNewName] = useState('');
@@ -267,6 +273,43 @@ export const LayersPanel: React.FC<LayersPanelProps> = ({
             </div>
           );
         })}
+
+        {/* Dedicated Toggle Row for Stage Frames (Hojas de Etapas) */}
+        {onToggleStages && stageCount > 0 && (
+          <div
+            onClick={onToggleStages}
+            className={`mt-2 rounded-lg border border-dashed p-2 transition-all cursor-pointer flex items-center justify-between gap-2 ${
+              showStages
+                ? 'bg-teal-50/60 border-teal-300 hover:bg-teal-50'
+                : 'bg-slate-50 border-slate-300 opacity-75 hover:opacity-100'
+            }`}
+          >
+            <div className="min-w-0">
+              <div className="text-xs font-bold text-teal-900 flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-xs border-2 border-dashed border-teal-600 shrink-0" />
+                <span>Marcos de Etapas (Hojas)</span>
+              </div>
+              <div className="text-[10px] text-slate-500 mt-0.5">
+                {stageCount} {stageCount === 1 ? 'etapa' : 'etapas'} · {showStages ? 'Visibles' : 'Ocultas'}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onToggleStages();
+              }}
+              className={`p-1.5 rounded transition-colors cursor-pointer ${
+                showStages
+                  ? 'bg-white text-teal-700 hover:bg-teal-100 border border-teal-200'
+                  : 'bg-amber-100 text-amber-800 hover:bg-amber-200 border border-amber-300'
+              }`}
+              title={showStages ? 'Ocultar marcos de etapas' : 'Mostrar marcos de etapas'}
+            >
+              {showStages ? <Eye size={13} /> : <EyeOff size={13} />}
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Add New Custom Layer Section */}

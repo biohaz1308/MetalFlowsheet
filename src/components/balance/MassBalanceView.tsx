@@ -23,6 +23,7 @@ import {
   MassBalanceState,
   ReagentBalanceInput,
   StreamBalanceInput,
+  TableCellBinding,
 } from '../../types/equipment';
 import { solveMassBalance, SolvedStream, buildLinkedCajetinData } from '../../utils/massBalanceSolver';
 
@@ -38,6 +39,7 @@ interface MassBalanceViewProps {
     cols: number;
     title: string;
     data: Record<string, string>;
+    cellBindings?: Record<string, TableCellBinding>;
     layerId?: string;
     linkedStreamId?: string;
     linkedBalanceMode?: 'mass' | 'water' | 'reagents' | 'electrical';
@@ -209,7 +211,7 @@ export const MassBalanceView: React.FC<MassBalanceViewProps> = ({
         ? ['dosageGt', 'kgPerHour', 'kgPerDay']
         : mode === 'electrical'
         ? ['installedKw', 'operatingKw', 'kwhPerDay']
-        : ['tms', 'solidsPct', 'waterFlow', 'slurryVolume'];
+        : ['tms', 'solidsPct', 'waterFlow', 'slurryMass', 'slurryDensity'];
     const built = buildLinkedCajetinData(solved, balanceState, mode, targetId, defaultVars);
     if (!built) return;
     onInsertSummaryTable({

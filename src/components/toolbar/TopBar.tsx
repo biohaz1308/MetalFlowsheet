@@ -37,6 +37,8 @@ import {
   Columns2,
   ArrowLeft,
   ArrowRight,
+  Eye,
+  EyeOff,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { FlowsheetLayer } from '../../types/equipment';
@@ -88,6 +90,9 @@ interface TopBarProps {
     direction: 'right' | 'left',
     preset?: { code: string; title: string; subtitle?: string; color: string }
   ) => void;
+  showStages?: boolean;
+  stageCount?: number;
+  onToggleStages?: () => void;
 }
 
 export const TopBar: React.FC<TopBarProps> = ({
@@ -134,6 +139,9 @@ export const TopBar: React.FC<TopBarProps> = ({
   totalLayerCount,
   missingBalanceCount = 0,
   onAddStage,
+  showStages = true,
+  stageCount = 0,
+  onToggleStages,
 }) => {
   const { user, signOut } = useAuth();
   const [showExportMenu, setShowExportMenu] = useState(false);
@@ -382,9 +390,28 @@ export const TopBar: React.FC<TopBarProps> = ({
 
       {/* Right: Actions (Capas, Balance, Guardar, Biblioteca, Plantillas, Página, Exportar, Nuevo) */}
       <div className="flex items-center gap-1.5 shrink-0">
-        {/* + Etapa / Hoja Button (Multi-stage dashed section divider) */}
+        {/* + Etapa / Hoja Button (Multi-stage dashed section divider) + 1-click Show/Hide Etapas toggle */}
         {onAddStage && activeWorkspace === 'flowsheet' && (
-          <div className="relative">
+          <div className="relative flex items-center gap-1">
+            {onToggleStages && stageCount > 0 && (
+              <button
+                onClick={onToggleStages}
+                className={`px-2 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1 transition-colors border cursor-pointer shrink-0 ${
+                  showStages
+                    ? 'bg-white hover:bg-teal-50 text-teal-800 border-teal-300'
+                    : 'bg-amber-50 hover:bg-amber-100 text-amber-800 border-amber-300 shadow-xs'
+                }`}
+                title={
+                  showStages
+                    ? `Ocultar los ${stageCount} marcos de etapas para trabajar limpio en el flowsheet`
+                    : `Mostrar los ${stageCount} marcos de etapas ocultos`
+                }
+              >
+                {showStages ? <Eye size={14} className="text-teal-700" /> : <EyeOff size={14} className="text-amber-700" />}
+                <span className="hidden lg:inline">{showStages ? 'Etapas' : 'Mostrar Etapas'}</span>
+              </button>
+            )}
+
             <button
               onClick={() => setShowStageMenu(!showStageMenu)}
               className="px-2 sm:px-2.5 py-1.5 bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-300 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
@@ -397,9 +424,30 @@ export const TopBar: React.FC<TopBarProps> = ({
 
             {showStageMenu && (
               <div
-                className="absolute right-0 mt-1.5 w-64 bg-white rounded-xl shadow-2xl border border-slate-200 py-1.5 z-[9999] text-xs animate-in fade-in duration-100"
+                className="absolute right-0 top-full mt-1.5 w-64 bg-white rounded-xl shadow-2xl border border-slate-200 py-1.5 z-[9999] text-xs animate-in fade-in duration-100"
                 onMouseLeave={() => setShowStageMenu(false)}
               >
+                {onToggleStages && stageCount > 0 && (
+                  <>
+                    <button
+                      onClick={() => {
+                        setShowStageMenu(false);
+                        onToggleStages();
+                      }}
+                      className={`w-full px-3 py-2 text-left flex items-center justify-between font-bold cursor-pointer ${
+                        showStages
+                          ? 'hover:bg-amber-50 text-amber-800'
+                          : 'hover:bg-teal-50 text-teal-800'
+                      }`}
+                    >
+                      <span className="flex items-center gap-2">
+                        {showStages ? <EyeOff size={14} /> : <Eye size={14} />}
+                        <span>{showStages ? `Ocultar Marcos de Etapas (${stageCount})` : `Mostrar Marcos de Etapas (${stageCount})`}</span>
+                      </span>
+                    </button>
+                    <div className="my-1 border-t border-slate-100" />
+                  </>
+                )}
                 <div className="px-3 py-1 text-[10px] font-bold text-slate-400 uppercase tracking-wider">
                   Agregar Hoja / Etapa Separada
                 </div>

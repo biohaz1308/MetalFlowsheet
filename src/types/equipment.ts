@@ -319,6 +319,12 @@ export interface TableCell {
   value?: string | number; // Evaluated display value
 }
 
+export interface TableCellBinding {
+  mode: 'mass' | 'water' | 'reagents' | 'electrical';
+  targetId: string;
+  varId: string;
+}
+
 export interface TableNodeData {
   title: string;
   rows: number;
@@ -335,6 +341,8 @@ export interface TableNodeData {
   linkedStreamId?: string;
   linkedBalanceMode?: 'mass' | 'water' | 'reagents' | 'electrical';
   linkedVariables?: string[];
+  cellBindings?: Record<string, TableCellBinding>;
+  customCellMode?: boolean;
 }
 
 export interface TitleBlockField {
