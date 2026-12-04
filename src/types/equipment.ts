@@ -114,6 +114,13 @@ export interface StageSectionNodeData {
   width: number;
   height: number;
   layerId?: string;
+  fontFamily?: string;
+  fontSize?: number;
+  fontBold?: boolean;
+  fontItalic?: boolean;
+  fontUnderline?: boolean;
+  textColor?: string;
+  textBgColor?: string;
 }
 
 export interface CategoryInfo {
@@ -208,6 +215,10 @@ export interface EquipmentNodeData {
   labelColor: string;
   labelFontSize: number;
   labelBold: boolean;
+  labelItalic?: boolean;
+  labelUnderline?: boolean;
+  labelFontFamily?: string;
+  labelBgColor?: string;
   specs: Record<string, string>;
   customPorts?: PortDefinition[];
   customSvg?: string;
@@ -218,6 +229,10 @@ export interface AnnotationNodeData {
   title: string;
   text?: string;
   fontSize: number;
+  fontFamily?: string;
+  fontBold?: boolean;
+  fontItalic?: boolean;
+  fontUnderline?: boolean;
   color: string;
   backgroundColor: string;
   borderColor: string;
@@ -292,8 +307,12 @@ export interface ShapeNodeData {
   strokeWidth: number;
   strokeStyle: 'solid' | 'dashed' | 'dotted';
   textColor: string;
+  textBgColor?: string;
   fontSize: number;
+  fontFamily?: string;
   bold: boolean;
+  italic?: boolean;
+  underline?: boolean;
   textAlign?: 'left' | 'center' | 'right';
   width?: number;
   height?: number;
@@ -335,6 +354,13 @@ export interface TableNodeData {
   headerTextColor?: string;
   borderColor?: string;
   fontSize?: number;
+  fontFamily?: string;
+  fontBold?: boolean;
+  fontItalic?: boolean;
+  fontUnderline?: boolean;
+  textColor?: string;
+  cellBgColor?: string;
+  colWidths?: number[]; // Column widths in % (summing to 100)
   width?: number;
   height?: number;
   layerId?: string;
@@ -376,6 +402,12 @@ export interface TitleBlockNodeData {
   headerTextColor?: string;
   borderColor?: string;
   fontSize?: number;
+  fontFamily?: string;
+  fontBold?: boolean;
+  fontItalic?: boolean;
+  fontUnderline?: boolean;
+  textColor?: string;
+  cellBgColor?: string;
   width?: number;
   height?: number;
 }
@@ -396,4 +428,11 @@ export interface ProcessEdgeData {
   customCenterX?: number;
   customCenterY?: number;
   layerId?: string;
+  labelFontFamily?: string;
+  labelFontSize?: number;
+  labelBold?: boolean;
+  labelItalic?: boolean;
+  labelUnderline?: boolean;
+  labelColor?: string;
+  labelBgColor?: string;
 }

@@ -42,10 +42,16 @@ export const TitleBlockNode: React.FC<NodeProps> = memo(({
       style={{
         width: dimensions.width,
         minWidth: 260,
-        backgroundColor: '#FFFFFF',
+        backgroundColor: nodeData.cellBgColor || '#FFFFFF',
         borderColor: borderColor,
+        fontFamily: nodeData.fontFamily || 'Inter, sans-serif',
+        fontSize: nodeData.fontSize ? `${nodeData.fontSize}px` : undefined,
+        fontWeight: nodeData.fontBold ? 700 : undefined,
+        fontStyle: nodeData.fontItalic ? 'italic' : 'normal',
+        textDecoration: nodeData.fontUnderline ? 'underline' : 'none',
+        color: nodeData.textColor || '#1E293B',
       }}
-      className={`relative select-none border-2 shadow-xl text-slate-800 font-sans transition-all rounded-xs backdrop-blur-xs ${
+      className={`relative select-none border-2 shadow-xl transition-all rounded-xs backdrop-blur-xs ${
         selected ? 'ring-2 ring-blue-500 ring-offset-2' : ''
       }`}
     >

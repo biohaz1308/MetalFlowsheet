@@ -53,6 +53,7 @@ import {
   buildLinkedCajetinData,
   SolvedMassBalance,
 } from '../../utils/massBalanceSolver';
+import { computeAutoFitTableMetrics } from '../toolbar/FormatToolbar';
 
 interface PropertiesPanelProps {
   selectedNodes: Node[];
@@ -979,14 +980,14 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                 </div>
                 <div className="flex gap-1">
                   <button
-                    onClick={() => onUpdateNodeData(node.id, { rows: Math.min(10, tblData.rows + 1) })}
-                    className="w-6 h-6 rounded bg-white hover:bg-blue-50 hover:text-blue-600 border border-slate-300 flex items-center justify-center font-bold"
+                    onClick={() => onUpdateNodeData(node.id, { rows: Math.min(16, tblData.rows + 1) })}
+                    className="w-6 h-6 rounded bg-white hover:bg-blue-50 hover:text-blue-600 border border-slate-300 flex items-center justify-center font-bold cursor-pointer"
                   >
                     +
                   </button>
                   <button
                     onClick={() => onUpdateNodeData(node.id, { rows: Math.max(1, tblData.rows - 1) })}
-                    className="w-6 h-6 rounded bg-white hover:bg-red-50 hover:text-red-600 border border-slate-300 flex items-center justify-center font-bold"
+                    className="w-6 h-6 rounded bg-white hover:bg-red-50 hover:text-red-600 border border-slate-300 flex items-center justify-center font-bold cursor-pointer"
                   >
                     -
                   </button>
@@ -1000,20 +1001,194 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                 </div>
                 <div className="flex gap-1">
                   <button
-                    onClick={() => onUpdateNodeData(node.id, { cols: Math.min(8, tblData.cols + 1) })}
-                    className="w-6 h-6 rounded bg-white hover:bg-blue-50 hover:text-blue-600 border border-slate-300 flex items-center justify-center font-bold"
+                    onClick={() => {
+                      const nextCols = Math.min(8, tblData.cols + 1);
+                      onUpdateNodeData(node.id, { cols: nextCols, colWidths: undefined });
+                    }}
+                    className="w-6 h-6 rounded bg-white hover:bg-blue-50 hover:text-blue-600 border border-slate-300 flex items-center justify-center font-bold cursor-pointer"
                   >
                     +
                   </button>
                   <button
-                    onClick={() => onUpdateNodeData(node.id, { cols: Math.max(1, tblData.cols - 1) })}
-                    className="w-6 h-6 rounded bg-white hover:bg-red-50 hover:text-red-600 border border-slate-300 flex items-center justify-center font-bold"
+                    onClick={() => {
+                      const nextCols = Math.max(1, tblData.cols - 1);
+                      onUpdateNodeData(node.id, { cols: nextCols, colWidths: undefined });
+                    }}
+                    className="w-6 h-6 rounded bg-white hover:bg-red-50 hover:text-red-600 border border-slate-300 flex items-center justify-center font-bold cursor-pointer"
                   >
                     -
                   </button>
                 </div>
               </div>
             </div>
+          </div>
+
+          {/* Font Size, Cajetín Size & Column Widths Controls */}
+          <div className="space-y-2.5 border-t border-slate-100 pt-3">
+            <div className="flex items-center justify-between">
+              <label className="font-semibold text-slate-700 text-[11px]">
+                Tamaño de Letra, Cajetín y Columnas
+              </label>
+              <button
+                type="button"
+                onClick={() => {
+                  const fit = computeAutoFitTableMetrics(tblData);
+                  onUpdateNodeData(node.id, fit);
+                }}
+                className="text-[10px] font-bold text-cyan-700 hover:text-cyan-900 bg-cyan-50 hover:bg-cyan-100 border border-cyan-200 px-1.5 py-0.5 rounded cursor-pointer transition-colors"
+                title="Ajustar automáticamente el ancho del cajetín y columnas al texto"
+              >
+                Auto-ajustar
+              </button>
+            </div>
+
+            {/* Font Size Slider + Stepper */}
+            <div className="bg-slate-50 p-2 rounded border border-slate-200 space-y-1.5">
+              <div className="flex items-center justify-between text-[11px]">
+                <span className="text-slate-600 font-medium">Tamaño de Letra</span>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onUpdateNodeData(node.id, {
+                        fontSize: Math.max(6, (tblData.fontSize || 10) - 1),
+                      })
+                    }
+                    className="w-5 h-5 rounded bg-white border border-slate-300 text-slate-700 hover:bg-blue-50 font-bold flex items-center justify-center cursor-pointer"
+                  >
+                    -
+                  </button>
+                  <span className="font-mono font-bold text-slate-900 w-9 text-center">
+                    {tblData.fontSize || 10}px
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onUpdateNodeData(node.id, {
+                        fontSize: Math.min(20, (tblData.fontSize || 10) + 1),
+                      })
+                    }
+                    className="w-5 h-5 rounded bg-white border border-slate-300 text-slate-700 hover:bg-blue-50 font-bold flex items-center justify-center cursor-pointer"
+                  >
+                    +
+                  </button>
+                </div>
+              </div>
+              <input
+                type="range"
+                min={6}
+                max={20}
+                step={1}
+                value={tblData.fontSize || 10}
+                onChange={(e) => onUpdateNodeData(node.id, { fontSize: Number(e.target.value) })}
+                className="w-full accent-blue-600 h-1.5 cursor-pointer"
+              />
+            </div>
+
+            {/* Cajetín Width & Height (px) */}
+            <div className="grid grid-cols-2 gap-2">
+              <div className="bg-slate-50 p-2 rounded border border-slate-200">
+                <label className="text-[10px] text-slate-500 block mb-0.5">Ancho Cajetín (px)</label>
+                <input
+                  type="number"
+                  min={90}
+                  max={650}
+                  step={5}
+                  value={Math.round(tblData.width || 215)}
+                  onChange={(e) =>
+                    onUpdateNodeData(node.id, {
+                      width: Math.max(90, Math.min(650, Number(e.target.value) || 215)),
+                    })
+                  }
+                  className="w-full px-2 py-1 bg-white border border-slate-300 rounded text-xs font-mono font-bold text-slate-800 outline-none focus:border-blue-500"
+                />
+              </div>
+              <div className="bg-slate-50 p-2 rounded border border-slate-200">
+                <label className="text-[10px] text-slate-500 block mb-0.5">Alto Cajetín (px)</label>
+                <input
+                  type="number"
+                  min={42}
+                  max={600}
+                  step={5}
+                  value={Math.round(tblData.height || 24 + (tblData.rows || 3) * 21)}
+                  onChange={(e) =>
+                    onUpdateNodeData(node.id, {
+                      height: Math.max(42, Math.min(600, Number(e.target.value) || 100)),
+                    })
+                  }
+                  className="w-full px-2 py-1 bg-white border border-slate-300 rounded text-xs font-mono font-bold text-slate-800 outline-none focus:border-blue-500"
+                />
+              </div>
+            </div>
+
+            {/* Column Widths (%) Sliders */}
+            {tblData.cols > 1 && (() => {
+              const numCols = tblData.cols;
+              const currentWidths: number[] =
+                tblData.colWidths && tblData.colWidths.length === numCols
+                  ? tblData.colWidths
+                  : numCols === 2
+                  ? [56, 44]
+                  : Array.from({ length: numCols }, () => Math.round(100 / numCols));
+
+              const handleColWidthChange = (colIdx: number, nextPct: number) => {
+                const clamped = Math.max(15, Math.min(85, nextPct));
+                const next = [...currentWidths];
+                const neighborIdx = colIdx < numCols - 1 ? colIdx + 1 : colIdx - 1;
+                const pairSum = next[colIdx] + next[neighborIdx];
+                const finalLeft = Math.max(15, Math.min(pairSum - 15, clamped));
+                next[colIdx] = Math.round(finalLeft);
+                next[neighborIdx] = Math.max(15, Math.round(pairSum - finalLeft));
+                onUpdateNodeData(node.id, { colWidths: next });
+              };
+
+              return (
+                <div className="bg-slate-50 p-2 rounded border border-slate-200 space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] font-semibold text-slate-600">
+                      Ancho de Columnas (%)
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const eq = Array.from({ length: numCols }, () => Math.floor(100 / numCols));
+                        eq[eq.length - 1] += 100 - eq.reduce((a, b) => a + b, 0);
+                        onUpdateNodeData(node.id, { colWidths: eq });
+                      }}
+                      className="text-[10px] text-blue-600 hover:underline font-semibold cursor-pointer"
+                    >
+                      Igualar
+                    </button>
+                  </div>
+                  {currentWidths.map((pct, cIdx) => {
+                    const colLetter = String.fromCharCode(65 + cIdx);
+                    const pxApprox = Math.round(((tblData.width || 215) * pct) / 100);
+                    return (
+                      <div key={cIdx} className="space-y-0.5">
+                        <div className="flex items-center justify-between text-[10px]">
+                          <span className="font-bold text-slate-700">Columna {colLetter}</span>
+                          <span className="font-mono text-slate-500">
+                            {pct}% (~{pxApprox}px)
+                          </span>
+                        </div>
+                        <input
+                          type="range"
+                          min={15}
+                          max={85}
+                          step={1}
+                          value={pct}
+                          onChange={(e) => handleColWidthChange(cIdx, Number(e.target.value))}
+                          className="w-full accent-cyan-600 h-1 cursor-pointer"
+                        />
+                      </div>
+                    );
+                  })}
+                  <p className="text-[9px] text-slate-400">
+                    Tip: también puedes arrastrar el borde vertical entre columnas directo sobre el cajetín.
+                  </p>
+                </div>
+              );
+            })()}
           </div>
 
           {/* Header Color */}
@@ -1101,14 +1276,16 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                     if (firstId) {
                       const built = buildLinkedCajetinData(solvedBalance, balanceState, mode, firstId, defaultVars);
                       if (built) {
+                        const fit = computeAutoFitTableMetrics({ ...built, fontSize: tblData.fontSize || 10 });
                         onUpdateNodeData(node.id, {
                           linkedBalanceMode: mode,
                           linkedStreamId: firstId,
                           linkedVariables: defaultVars,
                           customCellMode: false,
                           ...built,
-                          width: 185,
-                          height: 24 + built.rows * 21,
+                          width: fit.width,
+                          height: fit.height,
+                          colWidths: fit.colWidths,
                           headerBg:
                             mode === 'water'
                               ? '#0284C7'
@@ -1166,13 +1343,15 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                     nextVars
                   );
                   if (built) {
+                    const fit = computeAutoFitTableMetrics({ ...built, fontSize: tblData.fontSize || 10 });
                     onUpdateNodeData(node.id, {
                       linkedStreamId: nextTargetId,
                       linkedVariables: nextVars,
                       customCellMode: false,
                       ...built,
-                      width: Math.max(tblData.width || 185, 185),
-                      height: 24 + built.rows * 21,
+                      width: Math.max(tblData.width || fit.width, fit.width),
+                      height: fit.height,
+                      colWidths: tblData.colWidths && tblData.colWidths.length === built.cols ? tblData.colWidths : fit.colWidths,
                     });
                   } else {
                     onUpdateNodeData(node.id, {

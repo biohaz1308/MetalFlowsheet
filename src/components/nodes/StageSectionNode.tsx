@@ -135,8 +135,19 @@ export const StageSectionNode: React.FC<NodeProps> = memo(({ id, data, selected 
                 {stageCode}
               </span>
               <span
-                className="text-xs sm:text-sm font-black tracking-wide uppercase truncate"
-                style={{ color: accent }}
+                className="tracking-wide uppercase truncate px-1 rounded"
+                style={{
+                  color: stageData.textColor || accent,
+                  backgroundColor:
+                    stageData.textBgColor && stageData.textBgColor !== 'transparent'
+                      ? stageData.textBgColor
+                      : 'transparent',
+                  fontFamily: stageData.fontFamily || 'Inter, sans-serif',
+                  fontSize: `${stageData.fontSize || 13}px`,
+                  fontWeight: stageData.fontBold === false ? 500 : 900,
+                  fontStyle: stageData.fontItalic ? 'italic' : 'normal',
+                  textDecoration: stageData.fontUnderline ? 'underline' : 'none',
+                }}
               >
                 {title}
               </span>

@@ -27,6 +27,13 @@ import { ImageNode } from './components/nodes/ImageNode';
 import { TableNode } from './components/nodes/TableNode';
 import { ProcessEdge } from './components/edges/ProcessEdge';
 import { TopBar } from './components/toolbar/TopBar';
+import {
+  FormatToolbar,
+  UniversalFormatPatch,
+  ResolvedFormatState,
+  computeAutoFitTableMetrics,
+  FONT_FAMILIES,
+} from './components/toolbar/FormatToolbar';
 import { EquipmentLibrary } from './components/sidebar/EquipmentLibrary';
 import { PropertiesPanel } from './components/inspector/PropertiesPanel';
 import { EquipmentDesignerModal } from './components/modals/EquipmentDesignerModal';
@@ -766,6 +773,169 @@ function FlowsheetEditor() {
   // Selected elements
   const selectedNodes = useMemo(() => nodes.filter((n) => n.selected), [nodes]);
   const selectedEdges = useMemo(() => edges.filter((e) => e.selected), [edges]);
+
+  // Global & universal typography formatting ribbon state
+  const [globalFormat, setGlobalFormat] = useState<ResolvedFormatState>({
+    fontFamily: FONT_FAMILIES[0].value,
+    fontSize: 12,
+    bold: true,
+    italic: false,
+    underline: false,
+    textColor: '#1E40AF',
+    textBgColor: 'transparent',
+  });
+
+  const mapFormatPatchToNodeData = useCallback(
+    (nodeType: string | undefined, patch: UniversalFormatPatch): Record<string, any> => {
+      const out: Record<string, any> = {};
+      if (nodeType === 'equipment') {
+        if (patch.fontFamily !== undefined) out.labelFontFamily = patch.fontFamily;
+        if (patch.fontSize !== undefined) out.labelFontSize = patch.fontSize;
+        if (patch.bold !== undefined) out.labelBold = patch.bold;
+        if (patch.italic !== undefined) out.labelItalic = patch.italic;
+        if (patch.underline !== undefined) out.labelUnderline = patch.underline;
+        if (patch.textColor !== undefined) out.labelColor = patch.textColor;
+        if (patch.textBgColor !== undefined) out.labelBgColor = patch.textBgColor;
+      } else if (nodeType === 'annotation') {
+        if (patch.fontFamily !== undefined) out.fontFamily = patch.fontFamily;
+        if (patch.fontSize !== undefined) out.fontSize = patch.fontSize;
+        if (patch.bold !== undefined) out.fontBold = patch.bold;
+        if (patch.italic !== undefined) out.fontItalic = patch.italic;
+        if (patch.underline !== undefined) out.fontUnderline = patch.underline;
+        if (patch.textColor !== undefined) out.color = patch.textColor;
+        if (patch.textBgColor !== undefined) out.backgroundColor = patch.textBgColor;
+      } else if (nodeType === 'shape') {
+        if (patch.fontFamily !== undefined) out.fontFamily = patch.fontFamily;
+        if (patch.fontSize !== undefined) out.fontSize = patch.fontSize;
+        if (patch.bold !== undefined) out.bold = patch.bold;
+        if (patch.italic !== undefined) out.italic = patch.italic;
+        if (patch.underline !== undefined) out.underline = patch.underline;
+        if (patch.textColor !== undefined) out.textColor = patch.textColor;
+        if (patch.textBgColor !== undefined) out.textBgColor = patch.textBgColor;
+      } else if (nodeType === 'table') {
+        if (patch.fontFamily !== undefined) out.fontFamily = patch.fontFamily;
+        if (patch.fontSize !== undefined) out.fontSize = patch.fontSize;
+        if (patch.bold !== undefined) out.fontBold = patch.bold;
+        if (patch.italic !== undefined) out.fontItalic = patch.italic;
+        if (patch.underline !== undefined) out.fontUnderline = patch.underline;
+        if (patch.textColor !== undefined) out.textColor = patch.textColor;
+        if (patch.textBgColor !== undefined)
+          out.cellBgColor = patch.textBgColor === 'transparent' ? '#FFFFFF' : patch.textBgColor;
+      } else if (nodeType === 'titleblock') {
+        if (patch.fontFamily !== undefined) out.fontFamily = patch.fontFamily;
+        if (patch.fontSize !== undefined) out.fontSize = patch.fontSize;
+        if (patch.bold !== undefined) out.fontBold = patch.bold;
+        if (patch.italic !== undefined) out.fontItalic = patch.italic;
+        if (patch.underline !== undefined) out.fontUnderline = patch.underline;
+        if (patch.textColor !== undefined) out.textColor = patch.textColor;
+        if (patch.textBgColor !== undefined)
+          out.cellBgColor = patch.textBgColor === 'transparent' ? '#FFFFFF' : patch.textBgColor;
+      } else if (nodeType === 'stage') {
+        if (patch.fontFamily !== undefined) out.fontFamily = patch.fontFamily;
+        if (patch.fontSize !== undefined) out.fontSize = patch.fontSize;
+        if (patch.bold !== undefined) out.fontBold = patch.bold;
+        if (patch.italic !== undefined) out.fontItalic = patch.italic;
+        if (patch.underline !== undefined) out.fontUnderline = patch.underline;
+        if (patch.textColor !== undefined) out.textColor = patch.textColor;
+        if (patch.textBgColor !== undefined) out.textBgColor = patch.textBgColor;
+      }
+      return out;
+    },
+    []
+  );
+
+  const mapFormatPatchToEdgeData = useCallback((patch: UniversalFormatPatch): Record<string, any> => {
+    const out: Record<string, any> = {};
+    if (patch.fontFamily !== undefined) out.labelFontFamily = patch.fontFamily;
+    if (patch.fontSize !== undefined) out.labelFontSize = patch.fontSize;
+    if (patch.bold !== undefined) out.labelBold = patch.bold;
+    if (patch.italic !== undefined) out.labelItalic = patch.italic;
+    if (patch.underline !== undefined) out.labelUnderline = patch.underline;
+    if (patch.textColor !== undefined) out.labelColor = patch.textColor;
+    if (patch.textBgColor !== undefined) out.labelBgColor = patch.textBgColor;
+    return out;
+  }, []);
+
+  const handleApplyFormat = useCallback(
+    (patch: UniversalFormatPatch) => {
+      setGlobalFormat((prev) => ({
+        ...prev,
+        ...(patch.fontFamily !== undefined ? { fontFamily: patch.fontFamily } : {}),
+        ...(patch.fontSize !== undefined ? { fontSize: patch.fontSize } : {}),
+        ...(patch.bold !== undefined ? { bold: patch.bold } : {}),
+        ...(patch.italic !== undefined ? { italic: patch.italic } : {}),
+        ...(patch.underline !== undefined ? { underline: patch.underline } : {}),
+        ...(patch.textColor !== undefined ? { textColor: patch.textColor } : {}),
+        ...(patch.textBgColor !== undefined ? { textBgColor: patch.textBgColor } : {}),
+      }));
+
+      if (selectedNodes.length === 0 && selectedEdges.length === 0) {
+        setSaveToast('Selecciona un elemento para formatear o pulsa "Aplicar fuente a todo"');
+        setTimeout(() => setSaveToast(null), 2200);
+        return;
+      }
+
+      takeSnapshot();
+      const selectedNodeIds = new Set(selectedNodes.map((n) => n.id));
+      const selectedEdgeIds = new Set(selectedEdges.map((e) => e.id));
+
+      if (selectedNodeIds.size > 0) {
+        setNodes((nds) =>
+          nds.map((n) => {
+            if (!selectedNodeIds.has(n.id)) return n;
+            const mapped = mapFormatPatchToNodeData(n.type, patch);
+            if (Object.keys(mapped).length === 0) return n;
+            return { ...n, data: { ...(n.data as any), ...mapped } };
+          })
+        );
+      }
+
+      if (selectedEdgeIds.size > 0) {
+        const edgePatch = mapFormatPatchToEdgeData(patch);
+        if (Object.keys(edgePatch).length > 0) {
+          setEdges((eds) =>
+            eds.map((e) =>
+              selectedEdgeIds.has(e.id) ? { ...e, data: { ...(e.data as any), ...edgePatch } } : e
+            )
+          );
+        }
+      }
+    },
+    [
+      selectedNodes,
+      selectedEdges,
+      takeSnapshot,
+      setNodes,
+      setEdges,
+      mapFormatPatchToNodeData,
+      mapFormatPatchToEdgeData,
+    ]
+  );
+
+  const handleApplyFontToAll = useCallback(
+    (patch: UniversalFormatPatch) => {
+      takeSnapshot();
+      if (patch.fontFamily) {
+        setGlobalFormat((prev) => ({ ...prev, fontFamily: patch.fontFamily! }));
+      }
+      setNodes((nds) =>
+        nds.map((n) => {
+          const mapped = mapFormatPatchToNodeData(n.type, patch);
+          if (Object.keys(mapped).length === 0) return n;
+          return { ...n, data: { ...(n.data as any), ...mapped } };
+        })
+      );
+      const edgePatch = mapFormatPatchToEdgeData(patch);
+      if (Object.keys(edgePatch).length > 0) {
+        setEdges((eds) => eds.map((e) => ({ ...e, data: { ...(e.data as any), ...edgePatch } })));
+      }
+      const fontLabel =
+        FONT_FAMILIES.find((f) => f.value === patch.fontFamily)?.label || 'Tipo de letra';
+      setSaveToast(`Fuente "${fontLabel}" aplicada a todo el flowsheet`);
+      setTimeout(() => setSaveToast(null), 2600);
+    },
+    [takeSnapshot, setNodes, setEdges, mapFormatPatchToNodeData, mapFormatPatchToEdgeData]
+  );
 
   // Connections handler with smart process styling
   const onConnect = useCallback(
@@ -1841,8 +2011,23 @@ function FlowsheetEditor() {
   }) => {
     takeSnapshot();
     const targetLayerId = preset.layerId || activeLayerId;
-    const w = Math.max(175, (preset.cols || 2) * 82);
-    const h = 24 + (preset.rows || 3) * 21;
+    const initialData = preset.data || {
+      A1: 'Flujo Pulpa',
+      B1: '1200',
+      A2: 'Flujo Agua',
+      B2: '400',
+      A3: 'Relación L/S',
+      B3: '=B2/B1',
+    };
+    const autoFit = computeAutoFitTableMetrics({
+      title: preset.title || 'Cajetín Metalúrgico',
+      rows: preset.rows || 3,
+      cols: preset.cols || 2,
+      fontSize: 10,
+      data: initialData,
+    });
+    const w = autoFit.width;
+    const h = autoFit.height;
 
     // Smart placement:
     // 1) If linked to a stream (edge), place right beside that stream's midpoint!
@@ -1905,15 +2090,11 @@ function FlowsheetEditor() {
         title: preset.title || 'Cajetín Metalúrgico',
         rows: preset.rows || 3,
         cols: preset.cols || 2,
-        data: preset.data || {
-          A1: 'Flujo Pulpa',
-          B1: '1200',
-          A2: 'Flujo Agua',
-          B2: '400',
-          A3: 'Relación L/S',
-          B3: '=B2/B1',
-        },
+        data: initialData,
         cellBindings: preset.cellBindings,
+        colWidths: autoFit.colWidths,
+        fontSize: 10,
+        fontFamily: globalFormat.fontFamily,
         headerBg:
           preset.headerBg ||
           (preset.linkedBalanceMode === 'water'
@@ -2804,9 +2985,21 @@ function FlowsheetEditor() {
         onToggleStages={() => setShowStages((v) => !v)}
       />
 
+      {/* Universal Top Typography & Formatting Ribbon (visible on Flowsheet workspace) */}
+      {activeWorkspace === 'flowsheet' && (
+        <FormatToolbar
+          selectedNodes={selectedNodes}
+          selectedEdges={selectedEdges}
+          globalFormat={globalFormat}
+          onApplyFormat={handleApplyFormat}
+          onApplyFontToAll={handleApplyFontToAll}
+          onUpdateTableGeometry={(nodeId, patch) => handleUpdateNodeData(nodeId, patch as any)}
+        />
+      )}
+
       {/* Save Notification Toast */}
       {saveToast && (
-        <div className="absolute top-16 right-6 z-[200] bg-emerald-600 text-white text-xs font-semibold px-4 py-2 rounded-lg shadow-xl flex items-center gap-2 animate-in fade-in slide-in-from-top-2">
+        <div className="absolute top-24 right-6 z-[200] bg-emerald-600 text-white text-xs font-semibold px-4 py-2 rounded-lg shadow-xl flex items-center gap-2 animate-in fade-in slide-in-from-top-2">
           <span>{saveToast}</span>
         </div>
       )}

@@ -1030,8 +1030,17 @@ export const ShapeNode: React.FC<NodeProps> = memo(({ id, data, selected }) => {
         className={`text-xs font-semibold whitespace-pre-wrap select-none block px-1 ${alignClass}`}
         style={{
           color: shapeData.textColor || defaultTextColor,
+          backgroundColor:
+            shapeData.textBgColor && shapeData.textBgColor !== 'transparent'
+              ? shapeData.textBgColor
+              : 'transparent',
+          borderRadius:
+            shapeData.textBgColor && shapeData.textBgColor !== 'transparent' ? '3px' : undefined,
           fontSize: `${shapeData.fontSize || 12}px`,
+          fontFamily: shapeData.fontFamily || 'Inter, sans-serif',
           fontWeight: shapeData.bold !== false ? (shapeData.bold ? 700 : 600) : 400,
+          fontStyle: shapeData.italic ? 'italic' : 'normal',
+          textDecoration: shapeData.underline ? 'underline' : 'none',
         }}
         title="Doble clic para editar texto"
       >

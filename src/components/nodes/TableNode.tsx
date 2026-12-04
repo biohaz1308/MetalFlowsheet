@@ -241,22 +241,85 @@ export const TableNode: React.FC<NodeProps> = memo(({ id, data, selected }) => {
     return meta ? meta.label : b.varId;
   };
 
+  // Typography & column width resolution
+  const cellFontSize = nodeData.fontSize || 10;
+  const headerFontSize = Math.max(7, Math.min(16, cellFontSize));
+  const headerBarHeight = Math.max(18, Math.round(cellFontSize * 2.1));
+  const cellFontFamily = nodeData.fontFamily || 'Inter, system-ui, sans-serif';
+  const cellTextColor = nodeData.textColor || '#1E293B';
+  const cellBgColor = nodeData.cellBgColor || '#FFFFFF';
+
+  const getNormalizedColWidths = (numCols: number, raw?: number[]): number[] => {
+    if (raw && raw.length === numCols && raw.every((w) => isFinite(w) && w > 0)) {
+      const total = raw.reduce((a, b) => a + b, 0);
+      return raw.map((w) => (w / total) * 100);
+    }
+    if (numCols === 2) return [56, 44];
+    return Array.from({ length: numCols }, () => 100 / Math.max(1, numCols));
+  };
+
+  const [localColWidths, setLocalColWidths] = useState<number[]>(() =>
+    getNormalizedColWidths(cols, nodeData.colWidths)
+  );
+
+  useEffect(() => {
+    setLocalColWidths(getNormalizedColWidths(cols, nodeData.colWidths));
+  }, [cols, nodeData.colWidths]);
+
+  const handleColDividerMouseDown = (dividerIdx: number, e: React.MouseEvent) => {
+    e.stopPropagation();
+    e.preventDefault();
+    const startX = e.clientX;
+    const startWidths = [...localColWidths];
+    const tablePxWidth = Math.max(100, dimensions.width);
+    let latestWidths = startWidths;
+
+    const onMove = (me: MouseEvent) => {
+      const dxPct = ((me.clientX - startX) / tablePxWidth) * 100;
+      const combined = startWidths[dividerIdx] + startWidths[dividerIdx + 1];
+      const nextLeft = Math.max(15, Math.min(combined - 15, startWidths[dividerIdx] + dxPct));
+      const nextRight = combined - nextLeft;
+      latestWidths = [...startWidths];
+      latestWidths[dividerIdx] = Math.round(nextLeft * 10) / 10;
+      latestWidths[dividerIdx + 1] = Math.round(nextRight * 10) / 10;
+      setLocalColWidths(latestWidths);
+    };
+
+    const onUp = () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+      window.dispatchEvent(
+        new CustomEvent('metalflow:update-node-data', {
+          detail: {
+            nodeId: id,
+            data: { colWidths: latestWidths.map((w) => Math.round(w)) },
+          },
+        })
+      );
+    };
+
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  };
+
   return (
     <>
       {/* COMPACT CANVAS DISPLAY VIEW */}
       <div
-        className={`hover-handles-node relative group select-none bg-white rounded-xs shadow-xs border border-slate-700 flex flex-col overflow-hidden text-xs ${
+        className={`hover-handles-node relative group select-none rounded-xs shadow-xs border border-slate-700 flex flex-col overflow-hidden ${
           selected ? 'ring-2 ring-blue-500 shadow-md' : ''
         }`}
         style={{
           width: `${dimensions.width}px`,
           height: `${dimensions.height}px`,
+          backgroundColor: cellBgColor,
+          fontFamily: cellFontFamily,
         }}
       >
         <NodeResizer
           isVisible={selected}
-          minWidth={80}
-          minHeight={40}
+          minWidth={90}
+          minHeight={42}
           onResize={(_, { width, height }) => {
             setDimensions({ width: Math.round(width), height: Math.round(height) });
           }}
@@ -306,17 +369,30 @@ export const TableNode: React.FC<NodeProps> = memo(({ id, data, selected }) => {
 
         {/* Compact Title Bar */}
         <div
-          className="h-[22px] px-2 font-bold flex items-center justify-between text-white select-none shrink-0 cursor-pointer"
-          style={{ backgroundColor: nodeData.headerBg || '#1E40AF' }}
+          className="px-1.5 font-bold flex items-center justify-between text-white select-none shrink-0 cursor-pointer"
+          style={{
+            height: `${headerBarHeight}px`,
+            backgroundColor: nodeData.headerBg || '#1E40AF',
+            color: nodeData.headerTextColor || '#FFFFFF',
+            fontFamily: cellFontFamily,
+          }}
           onDoubleClick={(e) => {
             e.stopPropagation();
             openEditorModal();
           }}
           title="Doble clic para abrir editor de fórmulas y celdas tipo Excel"
         >
-          <div className="flex items-center gap-1.5 truncate flex-1 min-w-0">
-            <TableIcon size={11} className="shrink-0 opacity-80" />
-            <span className="font-bold text-white text-[10px] truncate tracking-tight" title={title}>
+          <div className="flex items-center gap-1 truncate flex-1 min-w-0">
+            <TableIcon size={Math.max(9, Math.min(13, headerFontSize))} className="shrink-0 opacity-80" />
+            <span
+              className="font-bold truncate tracking-tight"
+              style={{
+                fontSize: `${headerFontSize}px`,
+                fontStyle: nodeData.fontItalic ? 'italic' : 'normal',
+                textDecoration: nodeData.fontUnderline ? 'underline' : 'none',
+              }}
+              title={title}
+            >
               {title}
             </span>
           </div>
@@ -329,20 +405,44 @@ export const TableNode: React.FC<NodeProps> = memo(({ id, data, selected }) => {
             className="p-0.5 rounded hover:bg-white/20 text-white/90 hover:text-white transition-colors shrink-0 ml-1"
             title="Editar fórmulas y celdas (tipo Excel)"
           >
-            <Edit3 size={10} />
+            <Edit3 size={Math.max(9, Math.min(12, headerFontSize))} />
           </button>
         </div>
 
-        {/* Clean Engineering Grid (NO column letters A, B / NO row numbers 1, 2) */}
+        {/* Clean Engineering Grid (with fixed proportional column widths & draggable column dividers!) */}
         <div
-          className="flex-1 overflow-hidden bg-white select-none cursor-pointer"
+          className="flex-1 overflow-hidden select-none cursor-pointer relative"
+          style={{ backgroundColor: cellBgColor }}
           onDoubleClick={(e) => {
             e.stopPropagation();
             openEditorModal();
           }}
-          title="Doble clic para editar datos y fórmulas"
+          title="Doble clic para editar datos y fórmulas · Selecciona para arrastrar divisores de columna"
         >
-          <table className="w-full h-full border-collapse">
+          {/* Draggable Column Dividers when selected */}
+          {selected &&
+            cols > 1 &&
+            localColWidths.slice(0, -1).map((_, divIdx) => {
+              const leftPct = localColWidths.slice(0, divIdx + 1).reduce((a, b) => a + b, 0);
+              return (
+                <div
+                  key={divIdx}
+                  onMouseDown={(e) => handleColDividerMouseDown(divIdx, e)}
+                  style={{ left: `${leftPct}%` }}
+                  className="nodrag nopan absolute top-0 bottom-0 w-2 -ml-1 z-20 cursor-col-resize group/div flex items-center justify-center"
+                  title={`Arrastra para cambiar el ancho entre columna ${getColLetter(divIdx)} y ${getColLetter(divIdx + 1)}`}
+                >
+                  <div className="w-[2px] h-full bg-blue-500/40 group-hover/div:bg-blue-600 transition-colors" />
+                </div>
+              );
+            })}
+
+          <table className="w-full h-full border-collapse table-fixed">
+            <colgroup>
+              {localColWidths.map((pct, cIdx) => (
+                <col key={cIdx} style={{ width: `${pct}%` }} />
+              ))}
+            </colgroup>
             <tbody>
               {Array.from({ length: rows }).map((_, rIdx) => {
                 const rowNum = rIdx + 1;
@@ -360,7 +460,7 @@ export const TableNode: React.FC<NodeProps> = memo(({ id, data, selected }) => {
                       return (
                         <td
                           key={cIdx}
-                          className="p-0 border-r border-slate-300 last:border-r-0 relative"
+                          className="p-0 border-r border-slate-300 last:border-r-0 relative overflow-hidden"
                           title={`${cellKey}: ${rawVal || '-'}${
                             binding
                               ? ` (Vinculado en vivo: ${getBindingLabel(binding)})`
@@ -370,11 +470,21 @@ export const TableNode: React.FC<NodeProps> = memo(({ id, data, selected }) => {
                           }`}
                         >
                           <div
-                            className={`w-full h-full px-1.5 py-0.5 text-[10px] truncate leading-tight flex items-center ${
-                              isNumeric || binding
-                                ? 'justify-end font-mono font-medium text-slate-900'
-                                : 'justify-start text-slate-800 font-normal'
+                            className={`w-full h-full px-1.5 py-0.5 truncate leading-tight flex items-center ${
+                              isNumeric || binding ? 'justify-end' : 'justify-start'
                             }`}
+                            style={{
+                              fontSize: `${cellFontSize}px`,
+                              fontFamily: cellFontFamily,
+                              color: cellTextColor,
+                              fontWeight: nodeData.fontBold
+                                ? 700
+                                : isNumeric || binding
+                                ? 600
+                                : 400,
+                              fontStyle: nodeData.fontItalic ? 'italic' : 'normal',
+                              textDecoration: nodeData.fontUnderline ? 'underline' : 'none',
+                            }}
                           >
                             {displayVal}
                           </div>

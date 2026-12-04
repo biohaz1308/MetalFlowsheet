@@ -483,7 +483,19 @@ export const ProcessEdge: React.FC<EdgeProps> = memo(({
           {/* Stream text label */}
           {edgeData.label && (
             <div
-              className="bg-white px-2 py-0.5 rounded text-[11px] font-semibold text-slate-800 shadow-xs border border-slate-300 whitespace-nowrap hover:border-blue-500 hover:shadow transition-all cursor-pointer"
+              style={{
+                fontFamily: edgeData.labelFontFamily || 'Inter, sans-serif',
+                fontSize: `${edgeData.labelFontSize || 11}px`,
+                fontWeight: edgeData.labelBold === false ? 400 : 600,
+                fontStyle: edgeData.labelItalic ? 'italic' : 'normal',
+                textDecoration: edgeData.labelUnderline ? 'underline' : 'none',
+                color: edgeData.labelColor || '#1E293B',
+                backgroundColor:
+                  edgeData.labelBgColor && edgeData.labelBgColor !== 'transparent'
+                    ? edgeData.labelBgColor
+                    : '#FFFFFF',
+              }}
+              className="px-2 py-0.5 rounded shadow-xs border border-slate-300 whitespace-nowrap hover:border-blue-500 hover:shadow transition-all cursor-pointer"
               onDoubleClick={openDraggableComments}
               onClick={(e) => e.stopPropagation()}
               title="Doble clic para ver o agregar notas técnicas"

@@ -37,7 +37,10 @@ export const AnnotationNode: React.FC<NodeProps> = memo(({ id, data, selected })
         style={{
           color: nodeData.color || '#1E293B',
           fontSize: `${nodeData.fontSize || 11}px`,
-          fontWeight: 700,
+          fontFamily: nodeData.fontFamily || 'Inter, sans-serif',
+          fontWeight: nodeData.fontBold === false ? 400 : 700,
+          fontStyle: nodeData.fontItalic ? 'italic' : 'normal',
+          textDecoration: nodeData.fontUnderline ? 'underline' : 'none',
         }}
         onDoubleClick={(e) => {
           e.stopPropagation();
@@ -72,7 +75,15 @@ export const AnnotationNode: React.FC<NodeProps> = memo(({ id, data, selected })
           />
         ) : (
           text && (
-            <span className="whitespace-nowrap px-1.5 py-0.5 bg-white/95 border border-slate-300 rounded shadow-2xs">
+            <span
+              className="whitespace-nowrap px-1.5 py-0.5 border border-slate-300 rounded shadow-2xs"
+              style={{
+                backgroundColor:
+                  nodeData.backgroundColor && nodeData.backgroundColor !== 'transparent'
+                    ? nodeData.backgroundColor
+                    : 'rgba(255, 255, 255, 0.95)',
+              }}
+            >
               {text}
             </span>
           )
@@ -130,7 +141,10 @@ export const AnnotationNode: React.FC<NodeProps> = memo(({ id, data, selected })
         borderStyle: nodeData.borderStyle || 'none',
         color: nodeData.color || '#1E40AF',
         fontSize: `${nodeData.fontSize || 12}px`,
-        fontWeight: nodeData.isHeader ? 700 : 600,
+        fontFamily: nodeData.fontFamily || 'Inter, sans-serif',
+        fontWeight: nodeData.fontBold !== undefined ? (nodeData.fontBold ? 700 : 400) : nodeData.isHeader ? 700 : 600,
+        fontStyle: nodeData.fontItalic ? 'italic' : 'normal',
+        textDecoration: nodeData.fontUnderline ? 'underline' : 'none',
       }}
       onDoubleClick={(e) => {
         e.stopPropagation();

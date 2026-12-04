@@ -190,9 +190,15 @@ export const EquipmentNode: React.FC<NodeProps> = memo(({ id, data, selected }) 
             top: 0,
             transform: `translate(-50%, -50%) translate(${localLabelOffset.x}px, ${localLabelOffset.y}px)`,
             color: nodeData.labelColor || '#1E40AF',
+            backgroundColor:
+              nodeData.labelBgColor && nodeData.labelBgColor !== 'transparent'
+                ? nodeData.labelBgColor
+                : 'transparent',
             fontSize: `${nodeData.labelFontSize || 12}px`,
-            fontWeight: nodeData.labelBold ? 700 : 600,
-            fontFamily: 'Inter, sans-serif',
+            fontWeight: nodeData.labelBold ? 700 : 500,
+            fontStyle: nodeData.labelItalic ? 'italic' : 'normal',
+            textDecoration: nodeData.labelUnderline ? 'underline' : 'none',
+            fontFamily: nodeData.labelFontFamily || 'Inter, sans-serif',
           }}
           className="nodrag nopan whitespace-nowrap select-none z-30 cursor-grab active:cursor-grabbing hover:ring-1 hover:ring-blue-400 hover:bg-white/80 px-1 py-0.5 rounded transition-shadow flex items-center gap-1 group/label"
           title="Arrastra para mover el nombre del equipo libremente por el lienzo"
