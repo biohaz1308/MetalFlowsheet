@@ -516,6 +516,25 @@ function FlowsheetEditor() {
   }, [isStandaloneBalanceWindow, setNodes, setEdges]);
 
   // Layer management handlers
+  // Selecting a layer isolates it cleanly:
+  // - Selecting Base shows ONLY Base (hiding all overlay layers).
+  // - Selecting an overlay layer (e.g. Reactivos) shows Base + ONLY that overlay layer.
+  const handleSelectActiveLayer = useCallback((layerId: string) => {
+    setActiveLayerId(layerId);
+    setLayers((prev) =>
+      prev.map((l) => ({
+        ...l,
+        visible: layerId === 'layer_base' ? !!l.isBase : !!l.isBase || l.id === layerId,
+      }))
+    );
+    // Smart default line type matching the active layer
+    if (layerId === 'layer_reagents') setActiveStreamType('reagents');
+    else if (layerId === 'layer_electrical') setActiveStreamType('electrical');
+    else if (layerId === 'layer_sensors') setActiveStreamType('sensor');
+    else if (layerId === 'layer_instrumentation') setActiveStreamType('air');
+    else if (layerId === 'layer_base') setActiveStreamType('slurry');
+  }, []);
+
   const handleToggleLayerVisibility = useCallback((layerId: string) => {
     setLayers((prev) =>
       prev.map((l) => (l.id === layerId ? { ...l, visible: !l.visible } : l))
@@ -552,7 +571,10 @@ function FlowsheetEditor() {
       locked: false,
       description,
     };
-    setLayers((prev) => [...prev, newLayer]);
+    setLayers((prev) => [
+      ...prev.map((l) => ({ ...l, visible: !!l.isBase })),
+      newLayer,
+    ]);
     setActiveLayerId(id);
   }, []);
 
@@ -677,7 +699,12 @@ function FlowsheetEditor() {
           streamType: activeStreamType,
           color: streamCfg.color,
           strokeWidth: streamCfg.strokeWidth,
-          dashStyle: streamCfg.dashPattern === 'dash' ? 'dashed' : 'solid',
+          dashStyle:
+            streamCfg.dashPattern === 'dot'
+              ? 'dotted'
+              : streamCfg.dashPattern === 'dash'
+              ? 'dashed'
+              : 'solid',
           animated: isSimulating,
           comments: [],
           layerId: activeLayerId,
@@ -1186,14 +1213,15 @@ function FlowsheetEditor() {
               type: 'annotation',
               position,
               data: {
-                title: `Línea: ${cfg.label}`,
+                title: cfg.label,
                 fontSize: 12,
                 color: cfg.color,
                 backgroundColor: '#FFFFFF',
                 borderColor: cfg.color,
                 borderWidth: 1.5,
-                borderStyle: dashStyle === 'dashed' ? 'dashed' : 'solid',
+                borderStyle: dashStyle === 'dashed' || dashStyle === 'dotted' ? 'dashed' : 'solid',
                 isHeader: false,
+                layerId: activeLayerId,
               },
             };
             setNodes((nds) => nds.concat(streamAnnotation));
@@ -1223,6 +1251,7 @@ function FlowsheetEditor() {
               opacity: 1,
               fit: 'contain',
               borderRadius: 4,
+              layerId: activeLayerId,
             },
           };
           setNodes((nds) => nds.concat(newImageNode));
@@ -1287,6 +1316,7 @@ function FlowsheetEditor() {
               },
               width: Math.max(120, (tablePreset.cols || 2) * 65),
               height: 22 + (tablePreset.rows || 3) * 20,
+              layerId: activeLayerId,
             },
           };
           setNodes((nds) => nds.concat(newTableNode));
@@ -1374,9 +1404,55 @@ function FlowsheetEditor() {
         },
         width: Math.max(120, (preset.cols || 2) * 65),
         height: 22 + (preset.rows || 3) * 20,
+        layerId: activeLayerId,
       },
     };
     setNodes((nds) => nds.concat(newTableNode));
+  };
+
+  // Add connectable Stream Addition Point (Reagent, Water, Air, Electricity, Sensor) directly to canvas
+  const handleAddStreamTag = (
+    streamType: StreamType,
+    dashStyle: 'solid' | 'dashed' | 'dotted' = 'solid',
+    customTitle?: string
+  ) => {
+    const cfg = STREAM_TYPES[streamType];
+    if (!cfg) return;
+    setActiveStreamType(streamType);
+    takeSnapshot();
+
+    let posX = 420;
+    let posY = 220;
+    if (reactFlowWrapper.current) {
+      const rect = reactFlowWrapper.current.getBoundingClientRect();
+      const flowPos = screenToFlowPosition({
+        x: rect.left + rect.width / 2,
+        y: rect.top + rect.height / 2,
+      });
+      posX = Math.round(flowPos.x - 70 + (Math.random() * 40 - 20));
+      posY = Math.round(flowPos.y - 20 + (Math.random() * 40 - 20));
+    }
+
+    const streamNode: Node = {
+      id: `stream_tag_${Date.now()}`,
+      type: 'annotation',
+      position: { x: posX, y: posY },
+      selected: true,
+      data: {
+        title: customTitle || cfg.label,
+        fontSize: 12,
+        color: cfg.color,
+        backgroundColor: '#FFFFFF',
+        borderColor: cfg.color,
+        borderWidth: 1.5,
+        borderStyle: dashStyle === 'dashed' || dashStyle === 'dotted' ? 'dashed' : 'solid',
+        isHeader: false,
+        layerId: activeLayerId,
+      },
+    };
+    setNodes((nds) => [...nds.map((n) => ({ ...n, selected: false })), streamNode]);
+    setSaveToast(`Punto "${customTitle || cfg.label}" agregado — arrastra su círculo hacia cualquier equipo para conectar la línea`);
+    setTimeout(() => setSaveToast(null), 3500);
   };
 
   // Add Image directly by click / upload
@@ -1395,6 +1471,7 @@ function FlowsheetEditor() {
         opacity: 1,
         fit: 'contain',
         borderRadius: 4,
+        layerId: activeLayerId,
       },
     };
     setNodes((nds) => nds.concat(newImageNode));
@@ -2242,6 +2319,7 @@ function FlowsheetEditor() {
               onOpenDesigner={(eq) => setDesignerEquipment({ isOpen: true, equipment: eq })}
               activeStreamType={activeStreamType}
               onSelectStreamType={setActiveStreamType}
+              onAddStreamTag={handleAddStreamTag}
             />
           </div>
 
@@ -2334,7 +2412,7 @@ function FlowsheetEditor() {
             onClose={() => setIsLayersOpen(false)}
             layers={layers}
             activeLayerId={activeLayerId}
-            onSelectActiveLayer={setActiveLayerId}
+            onSelectActiveLayer={handleSelectActiveLayer}
             onToggleLayerVisibility={handleToggleLayerVisibility}
             onToggleLayerLock={handleToggleLayerLock}
             onFocusBasePlusLayer={handleFocusBasePlusLayer}
@@ -2358,7 +2436,7 @@ function FlowsheetEditor() {
               </span>
               <span className="text-slate-500">|</span>
               <button
-                onClick={() => setActiveLayerId('layer_base')}
+                onClick={() => handleSelectActiveLayer('layer_base')}
                 className="text-[11px] text-amber-300 hover:text-amber-200 underline cursor-pointer"
               >
                 Volver a Flowsheet Base

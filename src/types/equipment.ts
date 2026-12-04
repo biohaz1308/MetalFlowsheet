@@ -142,6 +142,8 @@ export type StreamType =
   | 'tailings'
   | 'reagents'
   | 'air'
+  | 'electrical'
+  | 'sensor'
   | 'return'
   | 'auxiliary';
 

@@ -38,6 +38,98 @@ interface MassBalanceViewProps {
 const fmt = (v: number | null, dec = 1) =>
   v === null || isNaN(v) ? '—' : v.toLocaleString('es-PE', { minimumFractionDigits: dec, maximumFractionDigits: dec });
 
+/**
+ * Controlled decimal numeric input with local draft state while focused.
+ * Prevents values (like SG = 2.7) from snapping back while user clears or types "3.2" or "3,2".
+ */
+interface DecimalInputProps {
+  value: number | null | undefined;
+  onCommit: (val: number | null) => void;
+  disabled?: boolean;
+  placeholder?: string;
+  className?: string;
+  title?: string;
+  min?: number;
+  max?: number;
+  decimals?: number;
+}
+
+const DecimalInput: React.FC<DecimalInputProps> = ({
+  value,
+  onCommit,
+  disabled = false,
+  placeholder,
+  className = '',
+  title,
+  min = 0,
+  max,
+  decimals = 2,
+}) => {
+  const [draft, setDraft] = useState<string | null>(null);
+
+  const displayValue =
+    draft !== null
+      ? draft
+      : value !== undefined && value !== null && !isNaN(value)
+      ? String(Number(value.toFixed(decimals)))
+      : '';
+
+  const parseNum = (raw: string): number | null | 'invalid' => {
+    const cleaned = raw.trim().replace(',', '.');
+    if (cleaned === '') return null;
+    if (cleaned.endsWith('.') || cleaned === '-') return 'invalid';
+    const num = Number(cleaned);
+    if (!isFinite(num) || isNaN(num)) return 'invalid';
+    if (min !== undefined && num < min) return 'invalid';
+    if (max !== undefined && num > max) return 'invalid';
+    return num;
+  };
+
+  return (
+    <input
+      type="text"
+      inputMode="decimal"
+      disabled={disabled}
+      value={displayValue}
+      placeholder={placeholder}
+      title={title}
+      onFocus={(e) => {
+        setDraft(displayValue);
+        e.currentTarget.select();
+      }}
+      onChange={(e) => {
+        const raw = e.target.value;
+        // Allow digits, single dot or comma
+        if (/^[0-9]*[.,]?[0-9]*$/.test(raw)) {
+          setDraft(raw);
+          const parsed = parseNum(raw);
+          if (parsed !== 'invalid') {
+            onCommit(parsed);
+          }
+        }
+      }}
+      onBlur={() => {
+        if (draft !== null) {
+          const parsed = parseNum(draft);
+          if (parsed !== 'invalid') {
+            onCommit(parsed);
+          }
+        }
+        setDraft(null);
+      }}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') {
+          e.currentTarget.blur();
+        } else if (e.key === 'Escape') {
+          setDraft(null);
+          e.currentTarget.blur();
+        }
+      }}
+      className={className}
+    />
+  );
+};
+
 export const MassBalanceView: React.FC<MassBalanceViewProps> = ({
   projectName,
   nodes,
@@ -83,17 +175,6 @@ export const MassBalanceView: React.FC<MassBalanceViewProps> = ({
       ...balanceState,
       nodeSplits: currentSplits,
     });
-  };
-
-  const handleNumChange = (edgeId: string, field: keyof StreamBalanceInput, raw: string) => {
-    if (raw.trim() === '') {
-      updateStreamInput(edgeId, { [field]: null });
-      return;
-    }
-    const parsed = parseFloat(raw);
-    if (!isNaN(parsed) && parsed >= 0) {
-      updateStreamInput(edgeId, { [field]: parsed });
-    }
   };
 
   const handleFocusStream = (edgeId: string) => {
@@ -243,22 +324,21 @@ export const MassBalanceView: React.FC<MassBalanceViewProps> = ({
         {/* Action Buttons */}
         <div className="flex flex-wrap items-center gap-2">
           {/* Global Parameters Quick Controls */}
-          <div className="hidden xl:flex items-center gap-2 bg-slate-100 px-2.5 py-1 rounded-lg border border-slate-200 text-[11px]">
+          <div className="flex items-center gap-2 bg-slate-100 px-2.5 py-1 rounded-lg border border-slate-200 text-[11px]">
             <label className="flex items-center gap-1 text-slate-600 font-medium">
               <span>SG Sól.:</span>
-              <input
-                type="number"
-                step="0.05"
-                min="1"
-                max="10"
+              <DecimalInput
+                min={0.5}
+                max={20}
+                decimals={2}
                 value={balanceState.defaultSg}
-                onChange={(e) =>
+                onCommit={(val) =>
                   onChangeBalanceState({
                     ...balanceState,
-                    defaultSg: parseFloat(e.target.value) || 2.7,
+                    defaultSg: val && val > 0 ? val : 2.7,
                   })
                 }
-                className="w-12 px-1 py-0.5 bg-white border border-slate-300 rounded text-center font-mono font-bold text-slate-800 outline-none focus:border-blue-500"
+                className="w-14 px-1.5 py-0.5 bg-white border border-slate-300 rounded text-center font-mono font-bold text-slate-800 outline-none focus:border-blue-500"
               />
             </label>
             <div className="h-3.5 w-px bg-slate-300" />
@@ -610,20 +690,17 @@ export const MassBalanceView: React.FC<MassBalanceViewProps> = ({
 
                             {/* TMS/h */}
                             <td className="py-1.5 px-1.5 border-r border-slate-200">
-                              <input
-                                type="number"
-                                step="any"
-                                min="0"
+                              <DecimalInput
+                                min={0}
+                                decimals={2}
                                 disabled={s.role === 'water' || s.role === 'reagent'}
                                 value={
                                   userInput.tms !== undefined && userInput.tms !== null
                                     ? userInput.tms
-                                    : s.tms !== null
-                                    ? Number(s.tms.toFixed(2))
-                                    : ''
+                                    : s.tms
                                 }
                                 placeholder={s.missingTms ? 'Falta TMS' : '0'}
-                                onChange={(e) => handleNumChange(s.edgeId, 'tms', e.target.value)}
+                                onCommit={(val) => updateStreamInput(s.edgeId, { tms: val })}
                                 title={
                                   s.tmsSource === 'calc'
                                     ? 'Calculado automáticamente por balance (puedes sobreescribirlo)'
@@ -641,21 +718,18 @@ export const MassBalanceView: React.FC<MassBalanceViewProps> = ({
 
                             {/* % Solids */}
                             <td className="py-1.5 px-1.5 border-r border-slate-200">
-                              <input
-                                type="number"
-                                step="0.1"
-                                min="0"
-                                max="100"
+                              <DecimalInput
+                                min={0}
+                                max={100}
+                                decimals={2}
                                 disabled={s.role === 'water' || s.role === 'reagent'}
                                 value={
                                   userInput.solidsPct !== undefined && userInput.solidsPct !== null
                                     ? userInput.solidsPct
-                                    : s.solidsPct !== null
-                                    ? Number(s.solidsPct.toFixed(2))
-                                    : ''
+                                    : s.solidsPct
                                 }
                                 placeholder={s.missingSolidsPct ? 'Falta %' : '0'}
-                                onChange={(e) => handleNumChange(s.edgeId, 'solidsPct', e.target.value)}
+                                onCommit={(val) => updateStreamInput(s.edgeId, { solidsPct: val })}
                                 title={
                                   s.solidsPctSource === 'calc'
                                     ? 'Calculado automáticamente (% Sólidos)'
@@ -673,19 +747,16 @@ export const MassBalanceView: React.FC<MassBalanceViewProps> = ({
 
                             {/* Water Flow (m3/h) */}
                             <td className="py-1.5 px-1.5 border-r border-slate-200">
-                              <input
-                                type="number"
-                                step="any"
-                                min="0"
+                              <DecimalInput
+                                min={0}
+                                decimals={2}
                                 value={
                                   userInput.waterFlow !== undefined && userInput.waterFlow !== null
                                     ? userInput.waterFlow
-                                    : s.waterFlow !== null
-                                    ? Number(s.waterFlow.toFixed(2))
-                                    : ''
+                                    : s.waterFlow
                                 }
                                 placeholder={s.missingWater || s.missingSolidsPct ? 'Falta m³/h' : '0'}
-                                onChange={(e) => handleNumChange(s.edgeId, 'waterFlow', e.target.value)}
+                                onCommit={(val) => updateStreamInput(s.edgeId, { waterFlow: val })}
                                 title={
                                   s.waterFlowSource === 'calc'
                                     ? 'Calculado automáticamente por balance hídrico'
@@ -702,15 +773,15 @@ export const MassBalanceView: React.FC<MassBalanceViewProps> = ({
 
                             {/* SG */}
                             <td className="py-1.5 px-1.5 border-r border-slate-200">
-                              <input
-                                type="number"
-                                step="0.05"
-                                min="1"
-                                max="10"
+                              <DecimalInput
+                                min={0.5}
+                                max={20}
+                                decimals={2}
                                 disabled={s.role === 'water' || s.role === 'reagent'}
                                 value={userInput.sg ?? s.sg}
-                                onChange={(e) => handleNumChange(s.edgeId, 'sg', e.target.value)}
-                                className="w-full px-1.5 py-1 rounded text-right font-mono text-xs bg-slate-50 border border-slate-200 text-slate-700 outline-none focus:bg-white focus:border-blue-500 disabled:opacity-40"
+                                onCommit={(val) => updateStreamInput(s.edgeId, { sg: val })}
+                                title="Gravedad específica de sólidos (ej. 2.7, 3.2, 4.5)"
+                                className="w-full px-1.5 py-1 rounded text-right font-mono text-xs bg-slate-50 border border-slate-300 text-slate-800 font-semibold outline-none focus:bg-white focus:border-blue-500 disabled:opacity-40"
                               />
                             </td>
 
@@ -731,20 +802,17 @@ export const MassBalanceView: React.FC<MassBalanceViewProps> = ({
 
                             {/* Grade */}
                             <td className="py-1.5 px-1.5 border-r border-slate-200">
-                              <input
-                                type="number"
-                                step="0.01"
-                                min="0"
+                              <DecimalInput
+                                min={0}
+                                decimals={3}
                                 disabled={s.role === 'water' || s.role === 'reagent'}
                                 value={
                                   userInput.grade !== undefined && userInput.grade !== null
                                     ? userInput.grade
-                                    : s.grade !== null
-                                    ? Number(s.grade.toFixed(3))
-                                    : ''
+                                    : s.grade
                                 }
                                 placeholder="Opcional"
-                                onChange={(e) => handleNumChange(s.edgeId, 'grade', e.target.value)}
+                                onCommit={(val) => updateStreamInput(s.edgeId, { grade: val })}
                                 className={`w-full px-2 py-1 rounded text-right font-mono text-xs outline-none ${
                                   s.role === 'water' || s.role === 'reagent'
                                     ? 'bg-slate-100 text-slate-400 cursor-not-allowed'

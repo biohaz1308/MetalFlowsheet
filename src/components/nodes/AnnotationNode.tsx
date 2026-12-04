@@ -1,5 +1,5 @@
-import React, { memo, useState } from 'react';
-import { NodeProps, NodeResizer } from '@xyflow/react';
+import React, { memo, useState, useEffect } from 'react';
+import { Handle, Position, NodeProps, NodeResizer } from '@xyflow/react';
 import { AnnotationNodeData } from '../../types/equipment';
 
 export const AnnotationNode: React.FC<NodeProps> = memo(({ id, data, selected }) => {
@@ -7,9 +7,29 @@ export const AnnotationNode: React.FC<NodeProps> = memo(({ id, data, selected })
   const [isEditing, setIsEditing] = useState(false);
   const [text, setText] = useState(nodeData.title || 'Texto');
 
+  useEffect(() => {
+    setText(nodeData.title || 'Texto');
+  }, [nodeData.title]);
+
+  const commitText = () => {
+    setIsEditing(false);
+    window.dispatchEvent(
+      new CustomEvent('metalflow:update-node-data', {
+        detail: { id, nodeId: id, data: { title: text } },
+      })
+    );
+  };
+
+  const sides: { id: string; position: Position; style: React.CSSProperties }[] = [
+    { id: 'right', position: Position.Right, style: { left: '100%', top: '50%' } },
+    { id: 'left', position: Position.Left, style: { left: '0%', top: '50%' } },
+    { id: 'bottom', position: Position.Bottom, style: { left: '50%', top: '100%' } },
+    { id: 'top', position: Position.Top, style: { left: '50%', top: '0%' } },
+  ];
+
   return (
     <div
-      className={`relative px-2 py-1 rounded transition-all select-none ${
+      className={`group relative px-2.5 py-1.5 rounded-md transition-all select-none shadow-2xs ${
         selected ? 'ring-2 ring-blue-500' : ''
       }`}
       style={{
@@ -19,33 +39,70 @@ export const AnnotationNode: React.FC<NodeProps> = memo(({ id, data, selected })
         borderStyle: nodeData.borderStyle || 'none',
         color: nodeData.color || '#1E40AF',
         fontSize: `${nodeData.fontSize || 12}px`,
-        fontWeight: nodeData.isHeader ? 700 : 500,
+        fontWeight: nodeData.isHeader ? 700 : 600,
       }}
       onDoubleClick={() => setIsEditing(true)}
+      title="Doble clic para editar texto · Arrastra desde los puntos de conexión para sacar una línea hacia un equipo"
     >
-      <NodeResizer isVisible={selected} minWidth={30} minHeight={20} />
+      <NodeResizer isVisible={selected} minWidth={40} minHeight={24} />
 
       {isEditing ? (
         <input
           type="text"
           value={text}
           autoFocus
-          className="bg-white text-slate-800 border border-blue-400 rounded px-1 text-xs outline-none shadow-sm"
+          className="bg-white text-slate-800 border border-blue-400 rounded px-1.5 py-0.5 text-xs outline-none shadow-sm min-w-[90px]"
           onChange={(e) => setText(e.target.value)}
-          onBlur={() => {
-            setIsEditing(false);
-            nodeData.title = text;
-          }}
+          onBlur={commitText}
           onKeyDown={(e) => {
-            if (e.key === 'Enter') {
+            if (e.key === 'Enter') commitText();
+            if (e.key === 'Escape') {
+              setText(nodeData.title || 'Texto');
               setIsEditing(false);
-              nodeData.title = text;
             }
           }}
         />
       ) : (
         <span className="whitespace-pre-wrap">{text}</span>
       )}
+
+      {/* 4-Side Universal Connection Handles (connectable to/from any equipment!) */}
+      {sides.map((s) => (
+        <React.Fragment key={s.id}>
+          <Handle
+            id={s.id}
+            type="source"
+            position={s.position}
+            isConnectable={true}
+            isConnectableStart={true}
+            isConnectableEnd={true}
+            style={{
+              position: 'absolute',
+              ...s.style,
+              bottom: 'auto',
+              right: 'auto',
+              transform: 'translate(-50%, -50%)',
+            }}
+          />
+          <Handle
+            id={`${s.id}-target`}
+            type="target"
+            position={s.position}
+            isConnectable={true}
+            isConnectableStart={true}
+            isConnectableEnd={true}
+            style={{
+              position: 'absolute',
+              ...s.style,
+              bottom: 'auto',
+              right: 'auto',
+              transform: 'translate(-50%, -50%)',
+              pointerEvents: 'none',
+              opacity: 0,
+            }}
+          />
+        </React.Fragment>
+      ))}
     </div>
   );
 });

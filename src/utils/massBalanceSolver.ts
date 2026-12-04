@@ -147,11 +147,16 @@ export function solveMassBalance(
   const nodeMap = new Map<string, Node>();
   equipmentNodes.forEach((n) => nodeMap.set(n.id, n));
 
-  // Filter process edges (ignore air lines, pure electrical/sensor lines, or edges disconnected from equipment)
+  // Filter process edges (ignore air/electrical/sensor lines, pure electrical/sensor layers, or edges disconnected from equipment)
   const processEdges = edges.filter((e) => {
     const eData = e.data as unknown as ProcessEdgeData | undefined;
     if (eData?.layerId && EXCLUDED_LAYER_IDS.has(eData.layerId)) return false;
-    if (eData?.streamType === 'air') return false;
+    if (
+      eData?.streamType === 'air' ||
+      eData?.streamType === 'electrical' ||
+      eData?.streamType === 'sensor'
+    )
+      return false;
     return nodeMap.has(e.source) && nodeMap.has(e.target);
   });
 

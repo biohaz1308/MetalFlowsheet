@@ -55,6 +55,7 @@ interface EquipmentLibraryProps {
   onOpenDesigner?: (equipment?: EquipmentDefinition) => void;
   activeStreamType?: StreamType;
   onSelectStreamType?: (streamType: StreamType) => void;
+  onAddStreamTag?: (streamType: StreamType, dashStyle?: 'solid' | 'dashed' | 'dotted', customTitle?: string) => void;
 }
 
 export const EquipmentLibrary: React.FC<EquipmentLibraryProps> = ({
@@ -67,6 +68,7 @@ export const EquipmentLibrary: React.FC<EquipmentLibraryProps> = ({
   onOpenDesigner,
   activeStreamType = 'slurry',
   onSelectStreamType,
+  onAddStreamTag,
 }) => {
   const [activeTab, setActiveTab] = useState<'equipment' | 'lines' | 'shapes' | 'images' | 'tables'>('equipment');
   const [searchTerm, setSearchTerm] = useState('');
@@ -164,18 +166,25 @@ export const EquipmentLibrary: React.FC<EquipmentLibraryProps> = ({
     saveUserImages(updated);
   };
 
-  // Categories open/close state
-  const [openCategories, setOpenCategories] = useState<Record<string, boolean>>({
-    chancado: true,
-    molienda: true,
-    clasificacion: true,
-    flotacion: true,
-    espesamiento: true,
-    relaves: true,
-    bombeo: true,
-    transporte: true,
-    refineria: true,
-  });
+  // Categories open/close state: ALL collapsed by default so user sees clean list and opens what they need
+  const [openCategories, setOpenCategories] = useState<Record<string, boolean>>({});
+
+  const allCategoriesOpen = useMemo(
+    () => CATEGORIES.every((c) => !!openCategories[c.id]),
+    [openCategories]
+  );
+
+  const handleToggleAllCategories = () => {
+    if (allCategoriesOpen) {
+      setOpenCategories({});
+    } else {
+      const next: Record<string, boolean> = {};
+      CATEGORIES.forEach((c) => {
+        next[c.id] = true;
+      });
+      setOpenCategories(next);
+    }
+  };
 
   const toggleCategory = (catId: string) => {
     setOpenCategories((prev) => ({
@@ -952,10 +961,14 @@ export const EquipmentLibrary: React.FC<EquipmentLibraryProps> = ({
               />
             </div>
             <div className="flex items-center justify-between mt-1.5 text-[10px] text-slate-500">
-              <span>Arrastra al lienzo o usa el botón +</span>
-              <span className="flex items-center gap-1 text-blue-700 font-medium">
-                <Target size={11} /> Configurar puertos
-              </span>
+              <span>Haz clic en una categoría para abrir</span>
+              <button
+                type="button"
+                onClick={handleToggleAllCategories}
+                className="text-blue-700 hover:text-blue-900 font-semibold hover:underline cursor-pointer"
+              >
+                {allCategoriesOpen ? 'Minimizar todo' : 'Abrir todo'}
+              </button>
             </div>
 
             {/* Crear en Paint Button */}
@@ -1133,10 +1146,59 @@ export const EquipmentLibrary: React.FC<EquipmentLibraryProps> = ({
             </div>
           </div>
 
+          {/* Quick Connectable Addition Points for Layers (Reagents, Water, Air, Electricity, Sensors) */}
+          {onAddStreamTag && (
+            <div className="bg-slate-50 border border-slate-200 rounded-lg p-2.5 space-y-2">
+              <div className="text-[11px] font-bold text-slate-800">
+                Agregar Punto de Adición / Línea al Lienzo
+              </div>
+              <p className="text-[10px] text-slate-500 leading-tight">
+                Coloca un origen conectable y arrastra su punto circular hacia cualquier equipo para trazar la línea de adición:
+              </p>
+              <div className="grid grid-cols-2 gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => onAddStreamTag('reagents', 'dashed', 'Adición Reactivo')}
+                  className="px-2 py-1.5 bg-purple-50 hover:bg-purple-100 text-purple-800 border border-purple-200 rounded-md text-[11px] font-bold flex items-center justify-center gap-1 transition-colors cursor-pointer"
+                >
+                  <Plus size={12} /> <span>Reactivo</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onAddStreamTag('water', 'solid', 'Adición Agua')}
+                  className="px-2 py-1.5 bg-sky-50 hover:bg-sky-100 text-sky-800 border border-sky-200 rounded-md text-[11px] font-bold flex items-center justify-center gap-1 transition-colors cursor-pointer"
+                >
+                  <Plus size={12} /> <span>Agua</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onAddStreamTag('air', 'dotted', 'Adición Aire')}
+                  className="px-2 py-1.5 bg-cyan-50 hover:bg-cyan-100 text-cyan-800 border border-cyan-200 rounded-md text-[11px] font-bold flex items-center justify-center gap-1 transition-colors cursor-pointer"
+                >
+                  <Plus size={12} /> <span>Aire</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onAddStreamTag('electrical', 'dashed', 'Electricidad / kW')}
+                  className="px-2 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 rounded-md text-[11px] font-bold flex items-center justify-center gap-1 transition-colors cursor-pointer"
+                >
+                  <Plus size={12} /> <span>Electricidad</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onAddStreamTag('sensor', 'dotted', 'Señal / Sensor')}
+                  className="col-span-2 px-2 py-1.5 bg-red-50 hover:bg-red-100 text-red-800 border border-red-200 rounded-md text-[11px] font-bold flex items-center justify-center gap-1 transition-colors cursor-pointer"
+                >
+                  <Plus size={12} /> <span>Señal de Instrumentación / Sensor</span>
+                </button>
+              </div>
+            </div>
+          )}
+
           {/* List of Streams */}
           <div className="space-y-2">
             <label className="text-[11px] font-semibold text-slate-700 block">
-              Biblioteca de Corrientes de Proceso
+              Tipo de Línea Activa (o arrastra / pulsa + para colocar)
             </label>
             {Object.entries(STREAM_TYPES).map(([typeKey, cfg]) => {
               const isSelected = activeStreamType === typeKey;
@@ -1146,41 +1208,55 @@ export const EquipmentLibrary: React.FC<EquipmentLibraryProps> = ({
                   draggable
                   onDragStart={(e) => onDragStartStream(e, typeKey as StreamType)}
                   onClick={() => onSelectStreamType && onSelectStreamType(typeKey as StreamType)}
-                  className={`p-2.5 rounded-lg border transition-all cursor-pointer flex items-center justify-between ${
+                  className={`p-2 rounded-lg border transition-all cursor-pointer flex items-center justify-between gap-2 ${
                     isSelected
                       ? 'border-blue-600 bg-blue-50/60 shadow-xs'
                       : 'border-slate-200 hover:border-slate-300 bg-white hover:bg-slate-50'
                   }`}
                 >
-                  <div className="flex items-center gap-3">
+                  <div className="flex items-center gap-2.5 min-w-0">
                     {/* Color dot and line sample */}
-                    <div className="w-8 flex flex-col items-center">
+                    <div className="w-7 flex flex-col items-center shrink-0">
                       <div
                         className="w-full h-1 rounded"
                         style={{
                           backgroundColor: cfg.color,
-                          borderStyle: streamDashStyle === 'dashed' ? 'dashed' : 'solid',
                         }}
                       />
                     </div>
 
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <span className="text-xs font-bold text-slate-800">{cfg.label}</span>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-xs font-bold text-slate-800 truncate">{cfg.label}</span>
                         {isSelected && (
-                          <span className="text-[9px] bg-blue-600 text-white px-1.5 py-0.2 rounded font-semibold">
+                          <span className="text-[9px] bg-blue-600 text-white px-1.5 py-0.2 rounded font-semibold shrink-0">
                             Activa
                           </span>
                         )}
                       </div>
-                      <p className="text-[10px] text-slate-500 leading-tight mt-0.5">{cfg.description}</p>
+                      <p className="text-[10px] text-slate-500 leading-tight mt-0.5 line-clamp-2">{cfg.description}</p>
                     </div>
                   </div>
 
-                  <span
-                    className="w-3 h-3 rounded-full border border-white shadow-xs shrink-0"
-                    style={{ backgroundColor: cfg.color }}
-                  />
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {onAddStreamTag && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onAddStreamTag(typeKey as StreamType, streamDashStyle);
+                        }}
+                        className="p-1 rounded bg-slate-100 hover:bg-blue-600 text-slate-700 hover:text-white transition-colors cursor-pointer"
+                        title={`Colocar origen conectable de ${cfg.label} en el lienzo`}
+                      >
+                        <Plus size={12} />
+                      </button>
+                    )}
+                    <span
+                      className="w-2.5 h-2.5 rounded-full border border-white shadow-xs shrink-0"
+                      style={{ backgroundColor: cfg.color }}
+                    />
+                  </div>
                 </div>
               );
             })}

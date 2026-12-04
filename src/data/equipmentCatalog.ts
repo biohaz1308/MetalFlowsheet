@@ -171,7 +171,23 @@ export const STREAM_TYPES: Record<string, StreamTypeConfig> = {
     color: '#0891B2', // Cyan
     strokeWidth: 1.5,
     dashPattern: 'dot',
-    description: 'Inyección de aire a celdas y secado',
+    description: 'Inyección de aire a celdas, tanques CIL y secado',
+  },
+  electrical: {
+    type: 'electrical',
+    label: 'Electricidad / Potencia (kW)',
+    color: '#D97706', // Amber electrical
+    strokeWidth: 2,
+    dashPattern: 'dash',
+    description: 'Alimentación eléctrica, motores, variadores VFD y tableros MCC',
+  },
+  sensor: {
+    type: 'sensor',
+    label: 'Señal / Sensor / Instrumentación',
+    color: '#DC2626', // Red instrumentation signal
+    strokeWidth: 1.5,
+    dashPattern: 'dot',
+    description: 'Lazos de control, sensores de desgaste, pH, densidad y vibración',
   },
   return: {
     type: 'return',
