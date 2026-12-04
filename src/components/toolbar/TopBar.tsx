@@ -34,6 +34,9 @@ import {
   Menu,
   Layers,
   Scale,
+  Columns2,
+  ArrowLeft,
+  ArrowRight,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { FlowsheetLayer } from '../../types/equipment';
@@ -81,6 +84,10 @@ interface TopBarProps {
   visibleLayerCount?: number;
   totalLayerCount?: number;
   missingBalanceCount?: number;
+  onAddStage?: (
+    direction: 'right' | 'left',
+    preset?: { code: string; title: string; subtitle?: string; color: string }
+  ) => void;
 }
 
 export const TopBar: React.FC<TopBarProps> = ({
@@ -126,9 +133,11 @@ export const TopBar: React.FC<TopBarProps> = ({
   visibleLayerCount,
   totalLayerCount,
   missingBalanceCount = 0,
+  onAddStage,
 }) => {
   const { user, signOut } = useAuth();
   const [showExportMenu, setShowExportMenu] = useState(false);
+  const [showStageMenu, setShowStageMenu] = useState(false);
   const [showUserMenu, setShowUserMenu] = useState(false);
   const [showMobileMenu, setShowMobileMenu] = useState(false);
   const [isEditingName, setIsEditingName] = useState(false);
@@ -373,6 +382,82 @@ export const TopBar: React.FC<TopBarProps> = ({
 
       {/* Right: Actions (Capas, Balance, Guardar, Biblioteca, Plantillas, Página, Exportar, Nuevo) */}
       <div className="flex items-center gap-1.5 shrink-0">
+        {/* + Etapa / Hoja Button (Multi-stage dashed section divider) */}
+        {onAddStage && activeWorkspace === 'flowsheet' && (
+          <div className="relative">
+            <button
+              onClick={() => setShowStageMenu(!showStageMenu)}
+              className="px-2 sm:px-2.5 py-1.5 bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-300 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
+              title="Agregar hoja/sección de siguiente etapa (Chancado, Molienda, Flotación...) separada con línea punteada"
+            >
+              <Columns2 size={14} className="text-teal-700" />
+              <span className="hidden md:inline">+ Etapa</span>
+              <ChevronDown size={12} className="text-teal-600" />
+            </button>
+
+            {showStageMenu && (
+              <div
+                className="absolute right-0 mt-1.5 w-64 bg-white rounded-xl shadow-2xl border border-slate-200 py-1.5 z-[9999] text-xs animate-in fade-in duration-100"
+                onMouseLeave={() => setShowStageMenu(false)}
+              >
+                <div className="px-3 py-1 text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+                  Agregar Hoja / Etapa Separada
+                </div>
+                <button
+                  onClick={() => {
+                    setShowStageMenu(false);
+                    onAddStage('right');
+                  }}
+                  className="w-full px-3 py-2 text-left hover:bg-teal-50 flex items-center gap-2 text-teal-900 font-bold cursor-pointer"
+                >
+                  <ArrowRight size={14} className="text-teal-600 shrink-0" />
+                  <span>Siguiente Etapa a la Derecha →</span>
+                </button>
+                <button
+                  onClick={() => {
+                    setShowStageMenu(false);
+                    onAddStage('left');
+                  }}
+                  className="w-full px-3 py-2 text-left hover:bg-teal-50 flex items-center gap-2 text-slate-700 font-semibold cursor-pointer"
+                >
+                  <ArrowLeft size={14} className="text-slate-500 shrink-0" />
+                  <span>← Etapa Previa a la Izquierda</span>
+                </button>
+
+                <div className="my-1 border-t border-slate-100" />
+                <div className="px-3 py-1 text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+                  Plantillas de Etapa (Derecha)
+                </div>
+                {[
+                  { code: 'ÁREA 1000', title: 'CHANCADO Y ZARANDERO', subtitle: 'Etapa Seca', color: '#92400E' },
+                  { code: 'ÁREA 2000', title: 'MOLIENDA Y CLASIFICACIÓN', subtitle: 'Etapa Húmeda', color: '#1E40AF' },
+                  { code: 'ÁREA 3000', title: 'FLOTACIÓN Y REMOLIENDA', subtitle: 'Concentración', color: '#0891B2' },
+                  { code: 'ÁREA 4000', title: 'ESPESAMIENTO Y FILTRADO', subtitle: 'Desaguado y Relaves', color: '#059669' },
+                  { code: 'ÁREA 5000', title: 'REFINERÍA / LIXIVIACIÓN CIL-CIP', subtitle: 'Hidrometalurgia', color: '#7C3AED' },
+                ].map((preset) => (
+                  <button
+                    key={preset.code}
+                    onClick={() => {
+                      setShowStageMenu(false);
+                      onAddStage('right', preset);
+                    }}
+                    className="w-full px-3 py-1.5 text-left hover:bg-slate-50 flex items-center gap-2 text-slate-700 cursor-pointer"
+                  >
+                    <span
+                      className="w-2.5 h-2.5 rounded-full shrink-0"
+                      style={{ backgroundColor: preset.color }}
+                    />
+                    <div className="min-w-0">
+                      <span className="font-bold block text-[11px] truncate">{preset.title}</span>
+                      <span className="text-[10px] text-slate-400 block">{preset.code} · {preset.subtitle}</span>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
         {/* Layers Toggle Button (Always visible on Flowsheet workspace) */}
         {onToggleLayers && activeWorkspace === 'flowsheet' && (
           <button

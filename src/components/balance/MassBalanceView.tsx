@@ -15,9 +15,16 @@ import {
   Sparkles,
   Info,
   PlusSquare,
+  FlaskConical,
+  Zap,
 } from 'lucide-react';
-import { MassBalanceState, StreamBalanceInput } from '../../types/equipment';
-import { solveMassBalance, SolvedStream } from '../../utils/massBalanceSolver';
+import {
+  ElectricalBalanceInput,
+  MassBalanceState,
+  ReagentBalanceInput,
+  StreamBalanceInput,
+} from '../../types/equipment';
+import { solveMassBalance, SolvedStream, buildLinkedCajetinData } from '../../utils/massBalanceSolver';
 
 interface MassBalanceViewProps {
   projectName: string;
@@ -31,6 +38,10 @@ interface MassBalanceViewProps {
     cols: number;
     title: string;
     data: Record<string, string>;
+    layerId?: string;
+    linkedStreamId?: string;
+    linkedBalanceMode?: 'mass' | 'water' | 'reagents' | 'electrical';
+    linkedVariables?: string[];
   }) => void;
   isStandaloneWindow?: boolean;
 }
@@ -140,7 +151,9 @@ export const MassBalanceView: React.FC<MassBalanceViewProps> = ({
   onInsertSummaryTable,
   isStandaloneWindow = false,
 }) => {
-  const [activeSubTab, setActiveSubTab] = useState<'streams' | 'nodes' | 'summary'>('streams');
+  const [activeSubTab, setActiveSubTab] = useState<
+    'streams' | 'water' | 'reagents' | 'electrical' | 'nodes' | 'summary'
+  >('streams');
   const [highlightedStreamId, setHighlightedStreamId] = useState<string | null>(null);
   const [showOnlyMissing, setShowOnlyMissing] = useState(false);
   const rowRefs = useRef<Record<string, HTMLTableRowElement | null>>({});
@@ -159,6 +172,54 @@ export const MassBalanceView: React.FC<MassBalanceViewProps> = ({
         [edgeId]: { ...existing, ...patch },
       },
     });
+  };
+
+  const updateReagentInput = (edgeId: string, patch: Partial<ReagentBalanceInput>) => {
+    const existing = balanceState.reagents?.[edgeId] || {};
+    onChangeBalanceState({
+      ...balanceState,
+      reagents: {
+        ...(balanceState.reagents || {}),
+        [edgeId]: { ...existing, ...patch },
+      },
+    });
+  };
+
+  const updateElectricalInput = (nodeId: string, patch: Partial<ElectricalBalanceInput>) => {
+    const existing = balanceState.electrical?.[nodeId] || {};
+    onChangeBalanceState({
+      ...balanceState,
+      electrical: {
+        ...(balanceState.electrical || {}),
+        [nodeId]: { ...existing, ...patch },
+      },
+    });
+  };
+
+  const handleInsertLinkedCajetin = (
+    mode: 'mass' | 'water' | 'reagents' | 'electrical',
+    targetId: string,
+    targetLayerId: string
+  ) => {
+    if (!onInsertSummaryTable) return;
+    const defaultVars =
+      mode === 'water'
+        ? ['waterFlow', 'waterDay', 'solidsPct']
+        : mode === 'reagents'
+        ? ['dosageGt', 'kgPerHour', 'kgPerDay']
+        : mode === 'electrical'
+        ? ['installedKw', 'operatingKw', 'kwhPerDay']
+        : ['tms', 'solidsPct', 'waterFlow', 'slurryVolume'];
+    const built = buildLinkedCajetinData(solved, balanceState, mode, targetId, defaultVars);
+    if (!built) return;
+    onInsertSummaryTable({
+      ...built,
+      layerId: targetLayerId,
+      linkedStreamId: targetId,
+      linkedBalanceMode: mode,
+      linkedVariables: defaultVars,
+    });
+    if (onBackToFlowsheet) onBackToFlowsheet();
   };
 
   const updateNodeSplit = (nodeId: string, edgeId: string, pctStr: string) => {
@@ -416,25 +477,58 @@ export const MassBalanceView: React.FC<MassBalanceViewProps> = ({
         <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-lg border border-slate-200">
           <button
             onClick={() => setActiveSubTab('streams')}
-            className={`px-3 py-1 rounded-md text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer ${
+            className={`px-2.5 py-1 rounded-md text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer ${
               activeSubTab === 'streams'
                 ? 'bg-white text-blue-700 shadow-xs'
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            <Table2 size={14} />
-            <span>Tabla de Balance ({solved.streams.length})</span>
+            <Table2 size={13} />
+            <span>Masa ({solved.streams.length})</span>
+          </button>
+          <button
+            onClick={() => setActiveSubTab('water')}
+            className={`px-2.5 py-1 rounded-md text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer ${
+              activeSubTab === 'water'
+                ? 'bg-white text-cyan-700 shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <Droplets size={13} />
+            <span>Agua ({solved.waterByEquipment.length})</span>
+          </button>
+          <button
+            onClick={() => setActiveSubTab('reagents')}
+            className={`px-2.5 py-1 rounded-md text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer ${
+              activeSubTab === 'reagents'
+                ? 'bg-white text-purple-700 shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <FlaskConical size={13} />
+            <span>Reactivos ({solved.reagentLines.length})</span>
+          </button>
+          <button
+            onClick={() => setActiveSubTab('electrical')}
+            className={`px-2.5 py-1 rounded-md text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer ${
+              activeSubTab === 'electrical'
+                ? 'bg-white text-amber-700 shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <Zap size={13} />
+            <span>Electricidad ({solved.electricalItems.length})</span>
           </button>
           <button
             onClick={() => setActiveSubTab('nodes')}
-            className={`px-3 py-1 rounded-md text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer ${
+            className={`px-2.5 py-1 rounded-md text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer ${
               activeSubTab === 'nodes'
                 ? 'bg-white text-blue-700 shadow-xs'
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            <Factory size={14} />
-            <span>Cierre por Equipos ({solved.nodeChecks.length})</span>
+            <Factory size={13} />
+            <span>Equipos ({solved.nodeChecks.length})</span>
             {errorDiagnostics.length > 0 && (
               <span className="px-1.5 py-0.2 bg-red-600 text-white text-[10px] rounded-full">
                 {errorDiagnostics.length}
@@ -443,14 +537,14 @@ export const MassBalanceView: React.FC<MassBalanceViewProps> = ({
           </button>
           <button
             onClick={() => setActiveSubTab('summary')}
-            className={`px-3 py-1 rounded-md text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer ${
+            className={`px-2.5 py-1 rounded-md text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer ${
               activeSubTab === 'summary'
                 ? 'bg-white text-blue-700 shadow-xs'
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            <BarChart3 size={14} />
-            <span>Resumen de Planta & Agua</span>
+            <BarChart3 size={13} />
+            <span>Resumen</span>
           </button>
         </div>
 
@@ -473,8 +567,10 @@ export const MassBalanceView: React.FC<MassBalanceViewProps> = ({
 
       {/* Main Content Area */}
       <div className="flex-1 overflow-auto p-4 space-y-4">
-        {/* Empty State if flowsheet has no connected process lines */}
-        {solved.streams.length === 0 ? (
+        {/* Empty State ONLY if zero streams AND zero reagents AND zero electrical equipment */}
+        {solved.streams.length === 0 &&
+        solved.reagentLines.length === 0 &&
+        solved.electricalItems.length === 0 ? (
           <div className="bg-white border border-slate-200 rounded-2xl p-10 text-center max-w-xl mx-auto mt-8 shadow-xs">
             <div className="w-12 h-12 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center mx-auto mb-3">
               <Scale size={24} />
@@ -601,6 +697,9 @@ export const MassBalanceView: React.FC<MassBalanceViewProps> = ({
                         <th className="py-2.5 px-2 text-right font-bold w-20">
                           Recup.<br /><span className="text-[10px] font-normal text-slate-300">%</span>
                         </th>
+                        {onInsertSummaryTable && !isStandaloneWindow && (
+                          <th className="py-2.5 px-2 text-center font-bold w-20">Cajetín</th>
+                        )}
                       </tr>
                     </thead>
 
@@ -832,6 +931,18 @@ export const MassBalanceView: React.FC<MassBalanceViewProps> = ({
                             <td className="py-2 px-2 text-right font-mono font-bold text-amber-800 bg-amber-50/30">
                               {s.recoveryPct !== null ? `${s.recoveryPct.toFixed(1)}%` : '—'}
                             </td>
+                            {onInsertSummaryTable && !isStandaloneWindow && (
+                              <td className="py-1.5 px-1.5 text-center border-l border-slate-200">
+                                <button
+                                  type="button"
+                                  onClick={() => handleInsertLinkedCajetin('mass', s.edgeId, 'layer_base')}
+                                  className="px-2 py-1 bg-indigo-50 hover:bg-indigo-600 text-indigo-700 hover:text-white border border-indigo-200 rounded text-[10px] font-bold transition-colors cursor-pointer"
+                                  title="Colocar cajetín en vivo de esta corriente en la capa Flowsheet Base"
+                                >
+                                  + Cajetín
+                                </button>
+                              </td>
+                            )}
                           </tr>
                         );
                       })}
@@ -846,6 +957,530 @@ export const MassBalanceView: React.FC<MassBalanceViewProps> = ({
                     <span>
                       <strong>Auto-Propagación Activa:</strong> Al llenar las celdas amarillas de tus corrientes de entrada (y particiones en ciclones/celdas), el motor calcula automáticamente el resto del circuito por conservación de masa y agua.
                     </span>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* SUBTAB: DEDICATED WATER BALANCE */}
+            {activeSubTab === 'water' && (
+              <div className="space-y-4">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div className="bg-white rounded-xl border border-cyan-200 p-4 shadow-2xs">
+                    <div className="text-[11px] font-bold text-cyan-700 uppercase">Agua Fresca (Make-up)</div>
+                    <div className="text-2xl font-black text-cyan-900 font-mono mt-1">
+                      {fmt(solved.summary.freshWaterM3h, 1)} <span className="text-xs font-semibold">m³/h</span>
+                    </div>
+                    <div className="text-[11px] text-cyan-700 mt-0.5">
+                      {fmt(solved.summary.freshWaterM3d, 0)} m³/día
+                    </div>
+                  </div>
+                  <div className="bg-white rounded-xl border border-blue-200 p-4 shadow-2xs">
+                    <div className="text-[11px] font-bold text-blue-700 uppercase">Agua Recuperada / Reclaim</div>
+                    <div className="text-2xl font-black text-blue-900 font-mono mt-1">
+                      {fmt(solved.summary.reclaimWaterM3h, 1)} <span className="text-xs font-semibold">m³/h</span>
+                    </div>
+                    <div className="text-[11px] text-blue-700 mt-0.5">
+                      {fmt(solved.summary.reclaimWaterM3h * balanceState.operatingHoursPerDay, 0)} m³/día
+                    </div>
+                  </div>
+                  <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-2xs">
+                    <div className="text-[11px] font-bold text-slate-600 uppercase">Consumo Específico Agua</div>
+                    <div className="text-2xl font-black text-slate-900 font-mono mt-1">
+                      {solved.summary.waterConsumptionM3PerTon !== null
+                        ? solved.summary.waterConsumptionM3PerTon.toFixed(2)
+                        : '—'}{' '}
+                      <span className="text-xs font-semibold text-slate-500">m³/TMS</span>
+                    </div>
+                    <div className="text-[11px] text-slate-500 mt-0.5">Base: {fmt(solved.summary.freshFeedTms, 1)} TMS/h</div>
+                  </div>
+                </div>
+
+                {/* Water by Stream Table */}
+                <div className="bg-white border border-slate-200 rounded-xl shadow-xs overflow-hidden">
+                  <div className="px-4 py-2.5 bg-cyan-950 text-white flex items-center justify-between">
+                    <span className="text-xs font-bold flex items-center gap-1.5">
+                      <Droplets size={14} className="text-cyan-300" />
+                      Balance de Agua por Corriente
+                    </span>
+                    <span className="text-[10px] text-cyan-200">
+                      Pulsa "+ Cajetín Agua" para enviarlo a la capa Reactivos y Agua
+                    </span>
+                  </div>
+                  <div className="overflow-x-auto">
+                    <table className="w-full border-collapse text-xs">
+                      <thead>
+                        <tr className="bg-slate-100 text-slate-700 text-[11px] border-b border-slate-200">
+                          <th className="py-2 px-3 text-left">Cód.</th>
+                          <th className="py-2 px-3 text-left">Corriente (Origen → Destino)</th>
+                          <th className="py-2 px-2 text-center">Tipo</th>
+                          <th className="py-2 px-3 text-right">Agua (m³/h)</th>
+                          <th className="py-2 px-3 text-right">Agua Diaria (m³/d)</th>
+                          <th className="py-2 px-3 text-right">% Sólidos</th>
+                          <th className="py-2 px-3 text-right">Ratio (m³/TMS)</th>
+                          {onInsertSummaryTable && !isStandaloneWindow && (
+                            <th className="py-2 px-2 text-center">En Capa Agua</th>
+                          )}
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-200">
+                        {solved.streams.map((s) => {
+                          const userInput = balanceState.streams[s.edgeId] || {};
+                          const waterDay = s.waterFlow !== null ? s.waterFlow * balanceState.operatingHoursPerDay : null;
+                          const ratio = s.waterFlow !== null && s.tms && s.tms > 0 ? s.waterFlow / s.tms : null;
+                          return (
+                            <tr key={s.edgeId} className="hover:bg-cyan-50/40">
+                              <td className="py-2 px-3 font-mono font-bold text-slate-700">{s.code}</td>
+                              <td className="py-2 px-3">
+                                <span className="font-bold text-slate-800">{s.label}</span>
+                                <span className="text-[10px] text-slate-500 block">
+                                  {s.sourceTag} → {s.targetTag}
+                                </span>
+                              </td>
+                              <td className="py-2 px-2 text-center">
+                                <span
+                                  className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                    s.role === 'water'
+                                      ? 'bg-cyan-100 text-cyan-800'
+                                      : 'bg-slate-100 text-slate-700'
+                                  }`}
+                                >
+                                  {s.role === 'water' ? 'Agua Directa' : 'Agua en Pulpa'}
+                                </span>
+                              </td>
+                              <td className="py-1.5 px-2 text-right w-32">
+                                <DecimalInput
+                                  min={0}
+                                  decimals={2}
+                                  value={
+                                    userInput.waterFlow !== undefined && userInput.waterFlow !== null
+                                      ? userInput.waterFlow
+                                      : s.waterFlow
+                                  }
+                                  placeholder="Falta m³/h"
+                                  onCommit={(val) => updateStreamInput(s.edgeId, { waterFlow: val })}
+                                  className={`w-full px-2 py-1 rounded text-right font-mono text-xs outline-none ${
+                                    s.missingWater || s.missingSolidsPct
+                                      ? 'bg-amber-100 border-2 border-amber-400 text-amber-950 font-bold'
+                                      : s.waterFlowSource === 'calc'
+                                      ? 'bg-emerald-50 border border-emerald-300 text-emerald-900 font-semibold'
+                                      : 'bg-white border border-cyan-400 text-cyan-950 font-bold'
+                                  }`}
+                                />
+                              </td>
+                              <td className="py-2 px-3 text-right font-mono text-slate-700">{fmt(waterDay, 0)}</td>
+                              <td className="py-2 px-3 text-right font-mono text-slate-700">
+                                {s.solidsPct !== null ? `${s.solidsPct.toFixed(1)}%` : '—'}
+                              </td>
+                              <td className="py-2 px-3 text-right font-mono text-cyan-800 font-semibold">
+                                {ratio !== null ? ratio.toFixed(2) : '—'}
+                              </td>
+                              {onInsertSummaryTable && !isStandaloneWindow && (
+                                <td className="py-1.5 px-2 text-center">
+                                  <button
+                                    type="button"
+                                    onClick={() => handleInsertLinkedCajetin('water', s.edgeId, 'layer_reagents')}
+                                    className="px-2 py-1 bg-cyan-50 hover:bg-cyan-600 text-cyan-800 hover:text-white border border-cyan-300 rounded text-[10px] font-bold transition-colors cursor-pointer"
+                                  >
+                                    + Cajetín Agua
+                                  </button>
+                                </td>
+                              )}
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+
+                {/* Water by Equipment Table */}
+                <div className="bg-white border border-slate-200 rounded-xl shadow-xs overflow-hidden">
+                  <div className="px-4 py-2 bg-slate-800 text-white text-xs font-bold">
+                    Balance de Agua por Equipo (Entradas vs Salidas)
+                  </div>
+                  <div className="overflow-x-auto">
+                    <table className="w-full border-collapse text-xs">
+                      <thead>
+                        <tr className="bg-slate-100 text-slate-700 text-[11px] border-b border-slate-200">
+                          <th className="py-2 px-3 text-left">Equipo</th>
+                          <th className="py-2 px-3 text-right">Agua Fresca In (m³/h)</th>
+                          <th className="py-2 px-3 text-right">Agua en Pulpa In (m³/h)</th>
+                          <th className="py-2 px-3 text-right">Total Agua In (m³/h)</th>
+                          <th className="py-2 px-3 text-right">Total Agua Out (m³/h)</th>
+                          <th className="py-2 px-3 text-right">Diferencia (m³/h)</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-200">
+                        {solved.waterByEquipment.map((row) => (
+                          <tr key={row.nodeId} className="hover:bg-slate-50">
+                            <td className="py-2 px-3">
+                              <span className="font-mono font-bold text-slate-900 mr-1.5">{row.tag}</span>
+                              <span className="text-slate-600">{row.name}</span>
+                            </td>
+                            <td className="py-2 px-3 text-right font-mono text-cyan-700 font-semibold">
+                              {fmt(row.freshWaterInM3h, 1)}
+                            </td>
+                            <td className="py-2 px-3 text-right font-mono text-slate-700">
+                              {fmt(row.slurryWaterInM3h, 1)}
+                            </td>
+                            <td className="py-2 px-3 text-right font-mono font-bold text-slate-900">
+                              {fmt(row.totalWaterInM3h, 1)}
+                            </td>
+                            <td className="py-2 px-3 text-right font-mono font-bold text-blue-900">
+                              {fmt(row.waterOutM3h, 1)}
+                            </td>
+                            <td
+                              className={`py-2 px-3 text-right font-mono font-bold ${
+                                Math.abs(row.netDiffM3h) < 0.2 ? 'text-emerald-700' : 'text-amber-700'
+                              }`}
+                            >
+                              {row.netDiffM3h >= 0 ? '+' : ''}
+                              {fmt(row.netDiffM3h, 1)}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* SUBTAB: REAGENTS BALANCE (SUMMED BY REAGENT & BY EQUIPMENT) */}
+            {activeSubTab === 'reagents' && (
+              <div className="space-y-4">
+                {solved.reagentLines.length === 0 ? (
+                  <div className="bg-white border border-purple-200 rounded-xl p-8 text-center">
+                    <FlaskConical size={28} className="text-purple-500 mx-auto mb-2" />
+                    <h4 className="text-sm font-bold text-slate-800">
+                      No hay líneas de adición de reactivos conectadas todavía
+                    </h4>
+                    <p className="text-xs text-slate-500 mt-1 max-w-md mx-auto">
+                      En el editor, abre la capa <strong>Reactivos y Agua</strong>, coloca cuadros con <strong>+ Reactivo</strong> (ej. NaCl, HCl, Cal, Xantato) y conéctalos con una flecha a tus molinos o celdas. Automáticamente se listarán y sumarán aquí.
+                    </p>
+                  </div>
+                ) : (
+                  <>
+                    {/* Summed Totals by Reagent Name */}
+                    <div className="bg-white border border-purple-200 rounded-xl shadow-xs overflow-hidden">
+                      <div className="px-4 py-2.5 bg-purple-950 text-white flex items-center justify-between">
+                        <span className="text-xs font-bold flex items-center gap-1.5">
+                          <FlaskConical size={14} className="text-purple-300" />
+                          Resumen Sumado por Reactivo (Consumo Total de Planta)
+                        </span>
+                        <span className="text-[11px] font-mono text-purple-200">
+                          Total: {fmt(solved.summary.totalReagentKgDay, 1)} kg/día
+                          {solved.summary.totalReagentDailyCostUsd > 0
+                            ? ` · $${fmt(solved.summary.totalReagentDailyCostUsd, 0)}/día`
+                            : ''}
+                        </span>
+                      </div>
+                      <div className="overflow-x-auto">
+                        <table className="w-full border-collapse text-xs">
+                          <thead>
+                            <tr className="bg-purple-50 text-purple-950 text-[11px] border-b border-purple-200">
+                              <th className="py-2 px-3 text-left">Reactivo</th>
+                              <th className="py-2 px-3 text-left">Equipos donde se dosifica</th>
+                              <th className="py-2 px-3 text-right">Dosif. Total (g/t)</th>
+                              <th className="py-2 px-3 text-right">Consumo (kg/h)</th>
+                              <th className="py-2 px-3 text-right">Consumo (kg/día)</th>
+                              <th className="py-2 px-3 text-right">Consumo (t/mes)</th>
+                              <th className="py-2 px-3 text-right">Costo ($/día)</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-purple-100">
+                            {solved.reagentTotals.map((rt) => (
+                              <tr key={rt.reagentName} className="hover:bg-purple-50/40">
+                                <td className="py-2 px-3 font-bold text-purple-900">
+                                  {rt.reagentName}{' '}
+                                  <span className="text-[10px] font-normal text-purple-600">
+                                    ({rt.pointsCount} {rt.pointsCount === 1 ? 'punto' : 'puntos'})
+                                  </span>
+                                </td>
+                                <td className="py-2 px-3 text-slate-700 font-mono text-[11px]">
+                                  {rt.equipmentList.join(', ')}
+                                </td>
+                                <td className="py-2 px-3 text-right font-mono font-bold text-purple-900">
+                                  {fmt(rt.totalDosageGt, 1)}
+                                </td>
+                                <td className="py-2 px-3 text-right font-mono font-bold text-slate-900">
+                                  {fmt(rt.totalKgH, 2)}
+                                </td>
+                                <td className="py-2 px-3 text-right font-mono font-bold text-slate-900">
+                                  {fmt(rt.totalKgDay, 1)}
+                                </td>
+                                <td className="py-2 px-3 text-right font-mono text-slate-700">
+                                  {fmt(rt.totalTonsMonth, 2)}
+                                </td>
+                                <td className="py-2 px-3 text-right font-mono font-bold text-emerald-700">
+                                  {rt.totalDailyCostUsd > 0 ? `$${fmt(rt.totalDailyCostUsd, 0)}` : '—'}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+
+                    {/* Detailed Reagents by Equipment Addition Point */}
+                    <div className="bg-white border border-slate-200 rounded-xl shadow-xs overflow-hidden">
+                      <div className="px-4 py-2 bg-slate-900 text-white text-xs font-bold flex items-center justify-between">
+                        <span>Detalle de Adición de Reactivos por Equipo</span>
+                        <span className="text-[10px] text-slate-300">
+                          Base Alimentación Fresca: {fmt(solved.summary.freshFeedTms, 1)} TMS/h
+                        </span>
+                      </div>
+                      <div className="overflow-x-auto">
+                        <table className="w-full border-collapse text-xs">
+                          <thead>
+                            <tr className="bg-slate-100 text-slate-700 text-[11px] border-b border-slate-200">
+                              <th className="py-2 px-3 text-left">Reactivo</th>
+                              <th className="py-2 px-3 text-left">Equipo Destino</th>
+                              <th className="py-2 px-2 text-right w-28">Dosificación (g/t)</th>
+                              <th className="py-2 px-2 text-right w-28">Flujo (kg/h)</th>
+                              <th className="py-2 px-2 text-right w-24">Conc. (%)</th>
+                              <th className="py-2 px-2 text-right w-24">Solución (L/h)</th>
+                              <th className="py-2 px-2 text-right w-24">kg/día</th>
+                              <th className="py-2 px-2 text-right w-24">Costo ($/kg)</th>
+                              {onInsertSummaryTable && !isStandaloneWindow && (
+                                <th className="py-2 px-2 text-center w-24">Cajetín</th>
+                              )}
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-200">
+                            {solved.reagentLines.map((rl) => {
+                              const inp = balanceState.reagents?.[rl.edgeId] || {};
+                              return (
+                                <tr key={rl.edgeId} className={rl.missingDosage ? 'bg-amber-50/40' : 'hover:bg-slate-50'}>
+                                  <td className="py-1.5 px-2">
+                                    <input
+                                      type="text"
+                                      value={inp.reagentName ?? rl.reagentName}
+                                      onChange={(e) =>
+                                        updateReagentInput(rl.edgeId, { reagentName: e.target.value })
+                                      }
+                                      className="w-full px-2 py-1 bg-white border border-purple-200 rounded font-bold text-purple-900 text-xs outline-none focus:border-purple-500"
+                                    />
+                                  </td>
+                                  <td className="py-2 px-3">
+                                    <span className="font-mono font-bold text-slate-900 mr-1.5">{rl.targetTag}</span>
+                                    <span className="text-[11px] text-slate-500">{rl.targetName}</span>
+                                  </td>
+                                  <td className="py-1.5 px-2">
+                                    <DecimalInput
+                                      min={0}
+                                      decimals={2}
+                                      value={inp.dosageGt ?? rl.dosageGt}
+                                      placeholder="Falta g/t"
+                                      onCommit={(val) => updateReagentInput(rl.edgeId, { dosageGt: val })}
+                                      className={`w-full px-2 py-1 rounded text-right font-mono text-xs outline-none ${
+                                        rl.missingDosage
+                                          ? 'bg-amber-100 border-2 border-amber-400 text-amber-950 font-bold'
+                                          : 'bg-white border border-purple-300 text-slate-900 font-bold'
+                                      }`}
+                                    />
+                                  </td>
+                                  <td className="py-1.5 px-2">
+                                    <DecimalInput
+                                      min={0}
+                                      decimals={2}
+                                      value={inp.directKgH ?? rl.kgPerHour}
+                                      placeholder="kg/h"
+                                      onCommit={(val) => updateReagentInput(rl.edgeId, { directKgH: val })}
+                                      className={`w-full px-2 py-1 rounded text-right font-mono text-xs outline-none ${
+                                        rl.missingDosage
+                                          ? 'bg-amber-100 border-2 border-amber-400 text-amber-950 font-bold'
+                                          : inp.directKgH == null && rl.kgPerHour !== null
+                                          ? 'bg-emerald-50 border border-emerald-300 text-emerald-900 font-semibold'
+                                          : 'bg-white border border-blue-300 text-slate-900 font-bold'
+                                      }`}
+                                    />
+                                  </td>
+                                  <td className="py-1.5 px-2">
+                                    <DecimalInput
+                                      min={0}
+                                      max={100}
+                                      decimals={1}
+                                      value={inp.concentrationPct}
+                                      placeholder="Ej. 10"
+                                      onCommit={(val) => updateReagentInput(rl.edgeId, { concentrationPct: val })}
+                                      className="w-full px-2 py-1 rounded text-right font-mono text-xs bg-white border border-slate-200 outline-none focus:border-purple-500"
+                                    />
+                                  </td>
+                                  <td className="py-2 px-2 text-right font-mono text-slate-700">
+                                    {fmt(rl.solutionLph, 1)}
+                                  </td>
+                                  <td className="py-2 px-2 text-right font-mono font-bold text-slate-900">
+                                    {fmt(rl.kgPerDay, 1)}
+                                  </td>
+                                  <td className="py-1.5 px-2">
+                                    <DecimalInput
+                                      min={0}
+                                      decimals={2}
+                                      value={inp.unitCostUsdKg}
+                                      placeholder="$/kg"
+                                      onCommit={(val) => updateReagentInput(rl.edgeId, { unitCostUsdKg: val })}
+                                      className="w-full px-2 py-1 rounded text-right font-mono text-xs bg-white border border-slate-200 outline-none focus:border-emerald-500"
+                                    />
+                                  </td>
+                                  {onInsertSummaryTable && !isStandaloneWindow && (
+                                    <td className="py-1.5 px-2 text-center">
+                                      <button
+                                        type="button"
+                                        onClick={() => handleInsertLinkedCajetin('reagents', rl.edgeId, 'layer_reagents')}
+                                        className="px-2 py-1 bg-purple-50 hover:bg-purple-600 text-purple-800 hover:text-white border border-purple-200 rounded text-[10px] font-bold transition-colors cursor-pointer"
+                                      >
+                                        + Cajetín
+                                      </button>
+                                    </td>
+                                  )}
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
+
+            {/* SUBTAB: ELECTRICAL POWER & ENERGY BALANCE */}
+            {activeSubTab === 'electrical' && (
+              <div className="space-y-4">
+                <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                  <div className="bg-white rounded-xl border border-amber-200 p-4 shadow-2xs">
+                    <div className="text-[11px] font-bold text-amber-700 uppercase">Potencia Instalada Total</div>
+                    <div className="text-2xl font-black text-amber-950 font-mono mt-1">
+                      {fmt(solved.summary.totalInstalledKw, 1)} <span className="text-xs font-semibold">kW</span>
+                    </div>
+                  </div>
+                  <div className="bg-white rounded-xl border border-orange-200 p-4 shadow-2xs">
+                    <div className="text-[11px] font-bold text-orange-700 uppercase">Potencia Operativa</div>
+                    <div className="text-2xl font-black text-orange-950 font-mono mt-1">
+                      {fmt(solved.summary.totalOperatingKw, 1)} <span className="text-xs font-semibold">kW</span>
+                    </div>
+                  </div>
+                  <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-2xs">
+                    <div className="text-[11px] font-bold text-slate-600 uppercase">Energía Diaria</div>
+                    <div className="text-2xl font-black text-slate-900 font-mono mt-1">
+                      {fmt(solved.summary.totalKwhPerDay, 0)} <span className="text-xs font-semibold">kWh/d</span>
+                    </div>
+                  </div>
+                  <div className="bg-white rounded-xl border border-blue-200 p-4 shadow-2xs">
+                    <div className="text-[11px] font-bold text-blue-700 uppercase">Consumo Específico</div>
+                    <div className="text-2xl font-black text-blue-950 font-mono mt-1">
+                      {solved.summary.specificEnergyKwhPerTon !== null
+                        ? solved.summary.specificEnergyKwhPerTon.toFixed(2)
+                        : '—'}{' '}
+                      <span className="text-xs font-semibold">kWh/TMS</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="bg-white border border-slate-200 rounded-xl shadow-xs overflow-hidden">
+                  <div className="px-4 py-2.5 bg-amber-950 text-white flex items-center justify-between">
+                    <span className="text-xs font-bold flex items-center gap-1.5">
+                      <Zap size={14} className="text-amber-300" />
+                      Balance Eléctrico por Equipo (Sensores excluidos automáticamente)
+                    </span>
+                  </div>
+                  <div className="overflow-x-auto">
+                    <table className="w-full border-collapse text-xs">
+                      <thead>
+                        <tr className="bg-slate-100 text-slate-700 text-[11px] border-b border-slate-200">
+                          <th className="py-2 px-3 text-left">Tag</th>
+                          <th className="py-2 px-3 text-left">Equipo</th>
+                          <th className="py-2 px-2 text-right w-28">Pot. Instalada (kW)</th>
+                          <th className="py-2 px-2 text-right w-24">Factor Carga (%)</th>
+                          <th className="py-2 px-3 text-right">Pot. Operativa (kW)</th>
+                          <th className="py-2 px-3 text-right">Energía (kWh/d)</th>
+                          <th className="py-2 px-3 text-right">Específico (kWh/t)</th>
+                          <th className="py-2 px-2 text-center w-24">Tensión</th>
+                          {onInsertSummaryTable && !isStandaloneWindow && (
+                            <th className="py-2 px-2 text-center w-24">Cajetín</th>
+                          )}
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-200">
+                        {solved.electricalItems.map((el) => {
+                          const inp = balanceState.electrical?.[el.nodeId] || {};
+                          return (
+                            <tr key={el.nodeId} className={el.missingPower ? 'bg-amber-50/40' : 'hover:bg-slate-50'}>
+                              <td className="py-2 px-3 font-mono font-bold text-slate-900">
+                                {el.tag}
+                                {el.hasExplicitElectricalLink && (
+                                  <span className="ml-1.5 text-[9px] bg-amber-100 text-amber-800 px-1 py-0.2 rounded font-bold">
+                                    ⚡
+                                  </span>
+                                )}
+                              </td>
+                              <td className="py-2 px-3 font-medium text-slate-800">{el.name}</td>
+                              <td className="py-1.5 px-2">
+                                <DecimalInput
+                                  min={0}
+                                  decimals={1}
+                                  value={inp.installedKw ?? el.installedKw}
+                                  placeholder="Falta kW"
+                                  onCommit={(val) => updateElectricalInput(el.nodeId, { installedKw: val })}
+                                  className={`w-full px-2 py-1 rounded text-right font-mono text-xs outline-none ${
+                                    el.missingPower
+                                      ? 'bg-amber-100 border-2 border-amber-400 text-amber-950 font-bold'
+                                      : 'bg-white border border-amber-300 text-slate-900 font-bold'
+                                  }`}
+                                />
+                              </td>
+                              <td className="py-1.5 px-2">
+                                <DecimalInput
+                                  min={0}
+                                  max={120}
+                                  decimals={0}
+                                  value={inp.loadFactorPct ?? el.loadFactorPct}
+                                  onCommit={(val) =>
+                                    updateElectricalInput(el.nodeId, { loadFactorPct: val ?? 85 })
+                                  }
+                                  className="w-full px-2 py-1 rounded text-right font-mono text-xs bg-white border border-slate-200 outline-none focus:border-amber-500"
+                                />
+                              </td>
+                              <td className="py-2 px-3 text-right font-mono font-bold text-orange-900">
+                                {fmt(el.operatingKw, 1)}
+                              </td>
+                              <td className="py-2 px-3 text-right font-mono text-slate-700">
+                                {fmt(el.kwhPerDay, 0)}
+                              </td>
+                              <td className="py-2 px-3 text-right font-mono font-semibold text-blue-800">
+                                {el.kwhPerTon !== null ? el.kwhPerTon.toFixed(2) : '—'}
+                              </td>
+                              <td className="py-1.5 px-2">
+                                <input
+                                  type="text"
+                                  value={inp.voltage ?? el.voltage}
+                                  onChange={(e) =>
+                                    updateElectricalInput(el.nodeId, { voltage: e.target.value })
+                                  }
+                                  className="w-full px-1.5 py-1 text-center font-mono text-[11px] bg-slate-50 border border-slate-200 rounded outline-none focus:bg-white focus:border-amber-500"
+                                />
+                              </td>
+                              {onInsertSummaryTable && !isStandaloneWindow && (
+                                <td className="py-1.5 px-2 text-center">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      handleInsertLinkedCajetin('electrical', el.nodeId, 'layer_electrical')
+                                    }
+                                    className="px-2 py-1 bg-amber-50 hover:bg-amber-600 text-amber-800 hover:text-white border border-amber-300 rounded text-[10px] font-bold transition-colors cursor-pointer"
+                                  >
+                                    + Cajetín
+                                  </button>
+                                </td>
+                              )}
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
                   </div>
                 </div>
               </div>

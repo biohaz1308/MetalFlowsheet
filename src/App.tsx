@@ -42,9 +42,10 @@ import { SavedFlowsheet } from './services/flowsheetService';
 import { DraggableCommentsDialog } from './components/common/DraggableCommentsDialog';
 import { ContextMenu } from './components/common/ContextMenu';
 import { TitleBlockNode } from './components/nodes/TitleBlockNode';
+import { StageSectionNode } from './components/nodes/StageSectionNode';
 import { LayersPanel } from './components/canvas/LayersPanel';
 import { MassBalanceView } from './components/balance/MassBalanceView';
-import { solveMassBalance } from './utils/massBalanceSolver';
+import { solveMassBalance, buildLinkedCajetinData } from './utils/massBalanceSolver';
 import { FLOWSHEET_TEMPLATES, FlowsheetTemplate } from './data/templates';
 import { EQUIPMENT_CATALOG, STREAM_TYPES } from './data/equipmentCatalog';
 import {
@@ -78,6 +79,7 @@ const nodeTypes = {
   image: ImageNode,
   table: TableNode,
   titleblock: TitleBlockNode,
+  stage: StageSectionNode,
 };
 
 const defaultTitleBlockNode: Node = {
@@ -608,6 +610,12 @@ function FlowsheetEditor() {
     );
   }, []);
 
+  // Compute solved Mass, Water, Reagents, and Electrical Balance once
+  const solvedBalance = useMemo(
+    () => solveMassBalance(nodes, edges, massBalance),
+    [nodes, edges, massBalance]
+  );
+
   // Compute ReactFlow visible/locked nodes and edges from active layers
   const layerMap = useMemo(() => {
     const map = new Map<string, FlowsheetLayer>();
@@ -615,21 +623,64 @@ function FlowsheetEditor() {
     return map;
   }, [layers]);
 
+  const allLayersVisible = useMemo(
+    () => layers.length > 0 && layers.every((l) => l.visible),
+    [layers]
+  );
+
   const renderedNodes = useMemo(() => {
     return nodes.map((n) => {
       if (n.type === 'titleblock') return n;
+      if (n.type === 'stage') {
+        return {
+          ...n,
+          zIndex: -10,
+        };
+      }
       const lid = (n.data as any)?.layerId || 'layer_base';
       const layer = layerMap.get(lid);
-      const isHidden = layer ? !layer.visible : false;
+      let isHidden = layer ? !layer.visible : false;
       const isLocked = layer ? layer.locked : false;
+
+      // Strict Cajetín (Table) layer isolation:
+      // Base Cajetines only appear on Flowsheet Base (or when "Ver todas" is active),
+      // while Water/Reagent/Electrical Cajetines only appear on their own layer!
+      if (n.type === 'table' && !allLayersVisible && activeLayerId !== 'layer_base' && lid === 'layer_base') {
+        isHidden = true;
+      }
+
+      // Live auto-sync for Cajetines linked to Mass / Water / Reagents / Electrical Balance
+      let finalData = n.data;
+      if (n.type === 'table') {
+        const tbl = n.data as any;
+        if (tbl?.linkedStreamId && tbl?.linkedBalanceMode) {
+          const live = buildLinkedCajetinData(
+            solvedBalance,
+            massBalance,
+            tbl.linkedBalanceMode,
+            tbl.linkedStreamId,
+            tbl.linkedVariables || []
+          );
+          if (live) {
+            finalData = {
+              ...tbl,
+              rows: live.rows,
+              cols: live.cols,
+              data: live.data,
+            };
+          }
+        }
+      }
+
       return {
         ...n,
+        data: finalData,
         hidden: isHidden,
         draggable: !isLocked,
         selectable: !isLocked,
       };
     });
-  }, [nodes, layerMap]);
+  }, [nodes, layerMap, allLayersVisible, activeLayerId, solvedBalance, massBalance]);
 
   const renderedEdges = useMemo(() => {
     const hiddenNodeIds = new Set(renderedNodes.filter((n) => n.hidden).map((n) => n.id));
@@ -648,9 +699,8 @@ function FlowsheetEditor() {
   // Quick missing-balance badge count for TopBar
   const missingBalanceCount = useMemo(() => {
     if (edges.length === 0) return 0;
-    const solved = solveMassBalance(nodes, edges, massBalance);
-    return solved.diagnostics.length;
-  }, [nodes, edges, massBalance]);
+    return solvedBalance.diagnostics.length;
+  }, [edges.length, solvedBalance]);
 
   const activeLayerObj = useMemo(
     () => layers.find((l) => l.id === activeLayerId) || layers[0],
@@ -754,7 +804,50 @@ function FlowsheetEditor() {
       if (!el) return;
 
       const nodeEl = el.closest('.react-flow__node');
-      if (!nodeEl) return;
+      if (!nodeEl) {
+        // Dropped on EMPTY CANVAS ("a la nada") -> create a clean free-ending stream terminal anchor!
+        const dropPos = screenToFlowPosition({ x: clientX, y: clientY });
+        const streamCfg = STREAM_TYPES[activeStreamType] || STREAM_TYPES.slurry;
+        const endpointId = `endpoint_${Date.now()}`;
+        const fromEq = nodes.find((n) => n.id === fromNode.id);
+        const fromTag = (fromEq?.data as any)?.tag || '';
+        const handleHint = String(fromHandle.id || '').toLowerCase();
+        const autoTitle = handleHint.includes('overflow')
+          ? `O/F ${fromTag}`.trim()
+          : handleHint.includes('underflow')
+          ? `U/F ${fromTag}`.trim()
+          : handleHint.includes('concentrate')
+          ? `Conc. ${fromTag}`.trim()
+          : handleHint.includes('tail')
+          ? `Relave ${fromTag}`.trim()
+          : `Salida ${fromTag}`.trim();
+
+        const endpointNode: Node = {
+          id: endpointId,
+          type: 'annotation',
+          position: { x: Math.round(dropPos.x - 24), y: Math.round(dropPos.y - 12) },
+          data: {
+            title: autoTitle,
+            fontSize: 11,
+            color: streamCfg.color,
+            backgroundColor: '#FFFFFF',
+            borderColor: streamCfg.color,
+            borderWidth: 1,
+            borderStyle: 'solid',
+            isEndpoint: true,
+            streamType: activeStreamType,
+            layerId: activeLayerId,
+          },
+        };
+        setNodes((nds) => nds.concat(endpointNode));
+        onConnect({
+          source: fromNode.id,
+          sourceHandle: fromHandle.id,
+          target: endpointId,
+          targetHandle: 'left-target',
+        });
+        return;
+      }
 
       const targetNodeId = nodeEl.getAttribute('data-id');
       if (!targetNodeId || targetNodeId === fromNode.id) return;
@@ -808,7 +901,112 @@ function FlowsheetEditor() {
         targetHandle: targetHandleId,
       });
     },
-    [nodes, onConnect]
+    [nodes, onConnect, screenToFlowPosition, activeStreamType, activeLayerId, setNodes]
+  );
+
+  // Track the most recently selected equipment so the 1st click of a double-click on empty pane doesn't lose it!
+  const lastSelectedEquipRef = useRef<{ id: string; timestamp: number } | null>(null);
+  useEffect(() => {
+    const selEq = nodes.find((n) => n.selected && n.type === 'equipment');
+    if (selEq) {
+      lastSelectedEquipRef.current = { id: selEq.id, timestamp: Date.now() };
+    }
+  }, [nodes]);
+
+  // Double-clicking empty canvas space ("a la nada") creates a free-ending stream arrow!
+  // If an equipment node is currently (or just was) selected (e.g. Hydrocyclone), draws an arrow from its output to the clicked spot.
+  const handleCanvasDoubleClick = useCallback(
+    (e: React.MouseEvent<HTMLDivElement>) => {
+      const target = e.target as HTMLElement;
+      // Only trigger when double-clicking empty canvas pane (never on nodes, edges, or buttons)
+      if (!target.classList.contains('react-flow__pane')) return;
+
+      const flowPos = screenToFlowPosition({ x: e.clientX, y: e.clientY });
+      const streamCfg = STREAM_TYPES[activeStreamType] || STREAM_TYPES.slurry;
+      const endpointId = `endpoint_${Date.now()}`;
+
+      const recentId =
+        lastSelectedEquipRef.current && Date.now() - lastSelectedEquipRef.current.timestamp < 5000
+          ? lastSelectedEquipRef.current.id
+          : null;
+      const selectedEquip =
+        nodes.find((n) => n.selected && n.type === 'equipment') ||
+        (recentId ? nodes.find((n) => n.id === recentId && n.type === 'equipment') : undefined);
+      if (selectedEquip) {
+        lastSelectedEquipRef.current = null;
+        const eqData = selectedEquip.data as unknown as EquipmentNodeData;
+        const eqDef = EQUIPMENT_CATALOG.find((eq) => eq.id === eqData.equipmentId);
+        const ports = eqData.customPorts || eqDef?.ports || [];
+        // Prefer an unused source port (e.g. Overflow on a hydrocyclone!)
+        const sourcePorts = ports.filter((p) => p.type === 'source' || p.type === 'both');
+        const usedHandles = new Set(
+          edges.filter((ed) => ed.source === selectedEquip.id).map((ed) => ed.sourceHandle?.replace(/-source$/, ''))
+        );
+        const preferredPort =
+          sourcePorts.find((p) => !usedHandles.has(p.id.replace(/-source$/, ''))) ||
+          sourcePorts[0] ||
+          ports[0];
+
+        const portBaseId = preferredPort ? preferredPort.id.replace(/-source$/, '').replace(/-target$/, '') : null;
+        const labelGuess = preferredPort?.name?.toLowerCase().includes('overflow')
+          ? `O/F ${eqData.tag}`
+          : preferredPort?.name?.toLowerCase().includes('underflow')
+          ? `U/F ${eqData.tag}`
+          : `Salida ${eqData.tag}`;
+
+        const endpointNode: Node = {
+          id: endpointId,
+          type: 'annotation',
+          position: { x: Math.round(flowPos.x - 24), y: Math.round(flowPos.y - 12) },
+          data: {
+            title: labelGuess,
+            fontSize: 11,
+            color: streamCfg.color,
+            backgroundColor: '#FFFFFF',
+            borderColor: streamCfg.color,
+            borderWidth: 1,
+            borderStyle: 'solid',
+            isEndpoint: true,
+            streamType: activeStreamType,
+            layerId: activeLayerId,
+          },
+        };
+        takeSnapshot();
+        setNodes((nds) => nds.concat(endpointNode));
+        onConnect({
+          source: selectedEquip.id,
+          sourceHandle: portBaseId,
+          target: endpointId,
+          targetHandle: 'left-target',
+        });
+        setSaveToast(`Corriente libre "${labelGuess}" creada (incluida en el Balance de Masa)`);
+        setTimeout(() => setSaveToast(null), 2800);
+        return;
+      }
+
+      // If no equipment is selected, place a clean free stream terminal right where double-clicked
+      const endpointNode: Node = {
+        id: endpointId,
+        type: 'annotation',
+        position: { x: Math.round(flowPos.x - 36), y: Math.round(flowPos.y - 12) },
+        selected: true,
+        data: {
+          title: 'Corriente Libre',
+          fontSize: 11,
+          color: streamCfg.color,
+          backgroundColor: '#FFFFFF',
+          borderColor: streamCfg.color,
+          borderWidth: 1,
+          borderStyle: 'solid',
+          isEndpoint: true,
+          streamType: activeStreamType,
+          layerId: activeLayerId,
+        },
+      };
+      takeSnapshot();
+      setNodes((nds) => nds.concat(endpointNode));
+    },
+    [screenToFlowPosition, activeStreamType, activeLayerId, nodes, edges, onConnect, takeSnapshot, setNodes]
   );
 
   // Reconnect existing edge endpoints by dragging directly on canvas
@@ -1221,6 +1419,7 @@ function FlowsheetEditor() {
                 borderWidth: 1.5,
                 borderStyle: dashStyle === 'dashed' || dashStyle === 'dotted' ? 'dashed' : 'solid',
                 isHeader: false,
+                streamType: streamType as StreamType,
                 layerId: activeLayerId,
               },
             };
@@ -1357,13 +1556,198 @@ function FlowsheetEditor() {
     [screenToFlowPosition, nodes, setNodes, takeSnapshot, projectName, activeLayerId]
   );
 
-  // Add Title Block directly by click
+  // Helper: place any newly created element right in the center of the user's current visible canvas!
+  const getViewportCenterPosition = useCallback(
+    (itemW = 140, itemH = 100) => {
+      if (reactFlowWrapper.current) {
+        const rect = reactFlowWrapper.current.getBoundingClientRect();
+        const flowPos = screenToFlowPosition({
+          x: rect.left + rect.width / 2,
+          y: rect.top + rect.height / 2,
+        });
+        return {
+          x: Math.round(flowPos.x - itemW / 2 + (Math.random() * 24 - 12)),
+          y: Math.round(flowPos.y - itemH / 2 + (Math.random() * 24 - 12)),
+        };
+      }
+      return { x: 450, y: 250 };
+    },
+    [screenToFlowPosition]
+  );
+
+  // Add Multi-Stage Dashed Sheet / Section Frame to the Right or Left
+  const handleAddStage = useCallback(
+    (
+      direction: 'right' | 'left',
+      preset?: { code: string; title: string; subtitle?: string; color: string },
+      referenceStageId?: string
+    ) => {
+      takeSnapshot();
+      const STAGE_W = 920;
+      const STAGE_H = 660;
+      const GAP = 24;
+      const stagePalette = ['#1E40AF', '#0891B2', '#059669', '#D97706', '#7C3AED', '#92400E'];
+
+      const existingStages = nodes.filter((n) => n.type === 'stage');
+      const nextIndex = existingStages.length + 1;
+
+      const defaultStageNames = [
+        { code: 'ÁREA 1000', title: 'ETAPA 1: CHANCADO', subtitle: 'Etapa Seca', color: '#92400E' },
+        { code: 'ÁREA 2000', title: 'ETAPA 2: MOLIENDA', subtitle: 'Etapa Húmeda', color: '#1E40AF' },
+        { code: 'ÁREA 3000', title: 'ETAPA 3: FLOTACIÓN', subtitle: 'Concentración', color: '#0891B2' },
+        { code: 'ÁREA 4000', title: 'ETAPA 4: ESPESAMIENTO Y FILTRADO', subtitle: 'Desaguado', color: '#059669' },
+        { code: 'ÁREA 5000', title: 'ETAPA 5: REFINERÍA / CIL-CIP', subtitle: 'Hidrometalurgia', color: '#7C3AED' },
+      ];
+
+      // If no stage frames exist yet, wrap the current flowsheet area as Stage 1 AND create Stage 2 next to it!
+      if (existingStages.length === 0) {
+        const contentNodes = nodes.filter((n) => n.type !== 'titleblock' && n.type !== 'stage');
+        let baseX = 80;
+        let baseY = 40;
+        let baseW = STAGE_W;
+        let baseH = STAGE_H;
+
+        if (contentNodes.length > 0) {
+          const xs = contentNodes.map((n) => n.position.x);
+          const ys = contentNodes.map((n) => n.position.y);
+          const minX = Math.min(...xs) - 90;
+          const maxX = Math.max(...xs) + 240;
+          const minY = Math.min(...ys) - 90;
+          const maxY = Math.max(...ys) + 200;
+          baseX = Math.round(minX);
+          baseY = Math.round(minY);
+          baseW = Math.max(STAGE_W, Math.round(maxX - minX));
+          baseH = Math.max(STAGE_H, Math.round(maxY - minY));
+        } else {
+          const center = getViewportCenterPosition(STAGE_W, STAGE_H);
+          baseX = center.x;
+          baseY = center.y;
+        }
+
+        const stage1: Node = {
+          id: `stage_${Date.now()}_1`,
+          type: 'stage',
+          zIndex: -10,
+          position: { x: baseX, y: baseY },
+          data: {
+            stageCode: 'ÁREA 1000',
+            title: 'ETAPA 1: PROCESO ACTUAL',
+            subtitle: 'Doble clic para renombrar (ej. Chancado)',
+            accentColor: '#92400E',
+            width: baseW,
+            height: baseH,
+          },
+        };
+
+        const secondMeta = preset || defaultStageNames[1];
+        const stage2X = direction === 'right' ? baseX + baseW + GAP : baseX - STAGE_W - GAP;
+        const stage2: Node = {
+          id: `stage_${Date.now()}_2`,
+          type: 'stage',
+          zIndex: -10,
+          position: { x: stage2X, y: baseY },
+          data: {
+            stageCode: secondMeta.code,
+            title: secondMeta.title,
+            subtitle: secondMeta.subtitle,
+            accentColor: secondMeta.color,
+            width: STAGE_W,
+            height: baseH,
+          },
+        };
+
+        setNodes((nds) => [stage1, stage2, ...nds]);
+        setSaveToast(`Etapa "${secondMeta.title}" agregada a la ${direction === 'right' ? 'derecha' : 'izquierda'}`);
+        setTimeout(() => setSaveToast(null), 3200);
+        setTimeout(() => fitView({ padding: 0.12, duration: 400 }), 80);
+        return;
+      }
+
+      // Position relative to referenced stage or outermost stage
+      let refStage = referenceStageId
+        ? existingStages.find((s) => s.id === referenceStageId)
+        : undefined;
+
+      if (!refStage) {
+        refStage = existingStages.reduce((best, cur) =>
+          direction === 'right'
+            ? cur.position.x > best.position.x
+              ? cur
+              : best
+            : cur.position.x < best.position.x
+            ? cur
+            : best
+        );
+      }
+
+      const refW = (refStage.data as any)?.width || STAGE_W;
+      const refH = (refStage.data as any)?.height || STAGE_H;
+      const newX =
+        direction === 'right'
+          ? refStage.position.x + refW + GAP
+          : refStage.position.x - STAGE_W - GAP;
+
+      const meta =
+        preset ||
+        defaultStageNames[(nextIndex - 1) % defaultStageNames.length] || {
+          code: `ÁREA ${nextIndex}000`,
+          title: `ETAPA ${nextIndex}`,
+          subtitle: 'Nueva Sección',
+          color: stagePalette[(nextIndex - 1) % stagePalette.length],
+        };
+
+      const newStage: Node = {
+        id: `stage_${Date.now()}`,
+        type: 'stage',
+        zIndex: -10,
+        position: { x: Math.round(newX), y: Math.round(refStage.position.y) },
+        data: {
+          stageCode: meta.code,
+          title: meta.title,
+          subtitle: meta.subtitle,
+          accentColor: meta.color,
+          width: STAGE_W,
+          height: refH,
+        },
+      };
+
+      setNodes((nds) => [newStage, ...nds]);
+      setSaveToast(`Hoja "${meta.title}" agregada a la ${direction === 'right' ? 'derecha' : 'izquierda'}`);
+      setTimeout(() => setSaveToast(null), 3000);
+      setTimeout(() => fitView({ padding: 0.12, duration: 400 }), 80);
+    },
+    [nodes, setNodes, takeSnapshot, getViewportCenterPosition, fitView]
+  );
+
+  // Listen for stage node quick buttons (+ Izq / + Der / Delete)
+  useEffect(() => {
+    const onAddAdjacent = (e: any) => {
+      if (e.detail?.direction) {
+        handleAddStage(e.detail.direction, undefined, e.detail.referenceStageId);
+      }
+    };
+    const onDeleteSingleNode = (e: any) => {
+      if (e.detail?.nodeId) {
+        takeSnapshot();
+        setNodes((nds) => nds.filter((n) => n.id !== e.detail.nodeId));
+      }
+    };
+    window.addEventListener('metalflow:add-adjacent-stage' as any, onAddAdjacent);
+    window.addEventListener('metalflow:delete-node' as any, onDeleteSingleNode);
+    return () => {
+      window.removeEventListener('metalflow:add-adjacent-stage' as any, onAddAdjacent);
+      window.removeEventListener('metalflow:delete-node' as any, onDeleteSingleNode);
+    };
+  }, [handleAddStage, takeSnapshot, setNodes]);
+
+  // Add Title Block directly by click (placed right in current viewport center!)
   const handleAddTitleBlock = () => {
     takeSnapshot();
+    const pos = getViewportCenterPosition(340, 180);
     const newTitleBlockNode: Node = {
       id: `titleblock_${Date.now()}`,
       type: 'titleblock',
-      position: { x: 800, y: 500 },
+      position: pos,
       data: {
         plantTitle: 'PLANTA CONCENTRADORA MINERA',
         companyLogoText: 'METALFLOW',
@@ -1383,13 +1767,34 @@ function FlowsheetEditor() {
     setNodes((nds) => nds.concat(newTitleBlockNode));
   };
 
-  // Add Cajetín / Table directly by click
-  const handleAddTable = (preset: { rows: number; cols: number; title: string; data?: Record<string, string> }) => {
+  // Add Cajetín / Table directly by click (placed in current visible viewport center + supports Balance live links!)
+  const handleAddTable = (preset: {
+    rows: number;
+    cols: number;
+    title: string;
+    data?: Record<string, string>;
+    layerId?: string;
+    linkedStreamId?: string;
+    linkedBalanceMode?: 'mass' | 'water' | 'reagents' | 'electrical';
+    linkedVariables?: string[];
+    headerBg?: string;
+  }) => {
     takeSnapshot();
+    const targetLayerId = preset.layerId || activeLayerId;
+    const w = Math.max(165, (preset.cols || 2) * 78);
+    const h = 24 + (preset.rows || 3) * 21;
+    const pos = getViewportCenterPosition(w, h);
+
+    // If inserting a linked Cajetín for a specific layer (e.g. Water Balance -> layer_reagents), make sure that layer is active/visible
+    if (preset.layerId && preset.layerId !== activeLayerId) {
+      handleSelectActiveLayer(preset.layerId);
+    }
+
     const newTableNode: Node = {
       id: `table_${Date.now()}`,
       type: 'table',
-      position: { x: 450 + Math.random() * 80, y: 250 + Math.random() * 80 },
+      position: pos,
+      selected: true,
       data: {
         title: preset.title || 'Cajetín Metalúrgico',
         rows: preset.rows || 3,
@@ -1402,12 +1807,24 @@ function FlowsheetEditor() {
           A3: 'Relación L/S',
           B3: '=B2/B1',
         },
-        width: Math.max(120, (preset.cols || 2) * 65),
-        height: 22 + (preset.rows || 3) * 20,
-        layerId: activeLayerId,
+        headerBg:
+          preset.headerBg ||
+          (preset.linkedBalanceMode === 'water'
+            ? '#0284C7'
+            : preset.linkedBalanceMode === 'reagents'
+            ? '#7C3AED'
+            : preset.linkedBalanceMode === 'electrical'
+            ? '#D97706'
+            : '#1E40AF'),
+        width: w,
+        height: h,
+        layerId: targetLayerId,
+        linkedStreamId: preset.linkedStreamId,
+        linkedBalanceMode: preset.linkedBalanceMode,
+        linkedVariables: preset.linkedVariables,
       },
     };
-    setNodes((nds) => nds.concat(newTableNode));
+    setNodes((nds) => [...nds.map((n) => ({ ...n, selected: false })), newTableNode]);
   };
 
   // Add connectable Stream Addition Point (Reagent, Water, Air, Electricity, Sensor) directly to canvas
@@ -1447,6 +1864,7 @@ function FlowsheetEditor() {
         borderWidth: 1.5,
         borderStyle: dashStyle === 'dashed' || dashStyle === 'dotted' ? 'dashed' : 'solid',
         isHeader: false,
+        streamType,
         layerId: activeLayerId,
       },
     };
@@ -1455,13 +1873,14 @@ function FlowsheetEditor() {
     setTimeout(() => setSaveToast(null), 3500);
   };
 
-  // Add Image directly by click / upload
+  // Add Image directly by click / upload (centered in visible viewport)
   const handleAddImage = (src: string, name?: string) => {
     takeSnapshot();
+    const pos = getViewportCenterPosition(240, 160);
     const newImageNode: Node = {
       id: `image_${Date.now()}`,
       type: 'image',
-      position: { x: 450 + Math.random() * 80, y: 250 + Math.random() * 80 },
+      position: pos,
       data: {
         src,
         name: name || 'Imagen',
@@ -1477,16 +1896,17 @@ function FlowsheetEditor() {
     setNodes((nds) => nds.concat(newImageNode));
   };
 
-  // Add equipment directly by click
+  // Add equipment directly by click (centered in visible viewport!)
   const handleAddEquipment = (eq: EquipmentDefinition) => {
     takeSnapshot();
     const nodeCount = nodes.filter((n) => (n.data as any)?.equipmentId === eq.id).length + 1;
     const tag = `${eq.tagPrefix}-${nodeCount.toString().padStart(2, '0')}`;
+    const pos = getViewportCenterPosition(eq.defaultWidth || 120, eq.defaultHeight || 100);
 
     const newNode: Node = {
       id: `${eq.id}_${Date.now()}`,
       type: 'equipment',
-      position: { x: 450 + Math.random() * 100, y: 250 + Math.random() * 100 },
+      position: pos,
       data: {
         equipmentId: eq.id,
         tag,
@@ -2271,6 +2691,7 @@ function FlowsheetEditor() {
         visibleLayerCount={visibleLayerCount}
         totalLayerCount={layers.length}
         missingBalanceCount={missingBalanceCount}
+        onAddStage={(dir, preset) => handleAddStage(dir, preset)}
       />
 
       {/* Save Notification Toast */}
@@ -2350,10 +2771,12 @@ function FlowsheetEditor() {
           className="flex-1 h-full relative flowsheet-canvas bg-white"
           onDragOver={onDragOver}
           onDrop={onDrop}
+          onDoubleClick={handleCanvasDoubleClick}
         >
           <ReactFlow
             nodes={renderedNodes}
             edges={renderedEdges}
+            zoomOnDoubleClick={false}
             onNodesChange={onNodesChange}
             onEdgesChange={onEdgesChange}
             onConnect={onConnect}
@@ -2548,6 +2971,8 @@ function FlowsheetEditor() {
               onBringForward={handleBringForward}
               onSendBackward={handleSendBackward}
               layers={layers}
+              solvedBalance={solvedBalance}
+              balanceState={massBalance}
             />
           </div>
         </div>

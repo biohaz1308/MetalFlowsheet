@@ -81,6 +81,20 @@ export interface StreamBalanceInput {
   notes?: string;
 }
 
+export interface ReagentBalanceInput {
+  reagentName?: string;
+  dosageGt?: number | null; // g/t de mineral fresco
+  directKgH?: number | null; // kg/h directo
+  concentrationPct?: number | null; // % p/p solución
+  unitCostUsdKg?: number | null; // $/kg
+}
+
+export interface ElectricalBalanceInput {
+  installedKw?: number | null;
+  loadFactorPct?: number | null; // default 85%
+  voltage?: string;
+}
+
 export interface MassBalanceState {
   metalName: string; // e.g. "Cu (%)" or "Au (g/t)"
   metalUnit: '%' | 'g/t';
@@ -88,6 +102,18 @@ export interface MassBalanceState {
   operatingHoursPerDay: number; // e.g. 24
   streams: Record<string, StreamBalanceInput>; // edgeId -> user inputs
   nodeSplits?: Record<string, Record<string, number>>; // nodeId -> { edgeId: solidSplitPct }
+  reagents?: Record<string, ReagentBalanceInput>; // edgeId -> reagent inputs
+  electrical?: Record<string, ElectricalBalanceInput>; // nodeId -> electrical inputs
+}
+
+export interface StageSectionNodeData {
+  stageCode: string; // e.g. "ÁREA 1000"
+  title: string; // e.g. "ETAPA: CHANCADO"
+  subtitle?: string; // e.g. "Etapa Seca"
+  accentColor: string; // e.g. "#1E40AF", "#0891B2", "#7C3AED"
+  width: number;
+  height: number;
+  layerId?: string;
 }
 
 export interface CategoryInfo {
@@ -198,6 +224,9 @@ export interface AnnotationNodeData {
   borderWidth: number;
   borderStyle: 'solid' | 'dashed' | 'none';
   isHeader?: boolean;
+  isEndpoint?: boolean;
+  streamType?: StreamType;
+  layerId?: string;
 }
 
 export type ShapeType =
@@ -302,6 +331,10 @@ export interface TableNodeData {
   fontSize?: number;
   width?: number;
   height?: number;
+  layerId?: string;
+  linkedStreamId?: string;
+  linkedBalanceMode?: 'mass' | 'water' | 'reagents' | 'electrical';
+  linkedVariables?: string[];
 }
 
 export interface TitleBlockField {

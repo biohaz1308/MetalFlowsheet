@@ -1042,7 +1042,7 @@ export const ShapeNode: React.FC<NodeProps> = memo(({ id, data, selected }) => {
 
   return (
     <div
-      className={`relative select-none ${
+      className={`hover-handles-node group relative select-none ${
         selected ? 'outline outline-1.5 outline-dashed outline-blue-500 rounded-sm' : ''
       }`}
       style={{

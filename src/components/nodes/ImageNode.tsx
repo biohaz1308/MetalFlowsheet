@@ -25,7 +25,7 @@ export const ImageNode: React.FC<NodeProps> = memo(({ id, data, selected }) => {
 
   return (
     <div
-      className={`relative group select-none transition-shadow ${
+      className={`hover-handles-node relative group select-none transition-shadow ${
         selected ? 'outline outline-2 outline-dashed outline-blue-500 rounded-sm' : ''
       }`}
       style={{

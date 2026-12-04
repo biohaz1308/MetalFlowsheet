@@ -55,12 +55,31 @@
 }
 
 /* When hovering near node or handle, make ports very clear */
-.group:hover .react-flow__handle,
-.react-flow__handle:hover {
+.group:hover .react-flow__handle:not(.handle-ghost),
+.react-flow__handle:not(.handle-ghost):hover {
   opacity: 1 !important;
   background-color: #2563eb !important;
   transform: translate(-50%, -50%) scale(1.4) !important;
   box-shadow: 0 0 6px rgba(37, 99, 235, 0.6) !important;
+}
+
+/* Hide handles on shapes, reagent/water/air/electrical boxes, tables, and images until mouse hovers over them */
+.hover-handles-node .react-flow__handle {
+  opacity: 0 !important;
+  pointer-events: auto;
+  transition: opacity 0.15s ease-in-out, transform 0.15s ease-in-out, background-color 0.15s ease-in-out !important;
+}
+
+.hover-handles-node:hover .react-flow__handle:not(.handle-ghost),
+.hover-handles-node .react-flow__handle:not(.handle-ghost):hover,
+.hover-handles-node .react-flow__handle.connectingto:not(.handle-ghost),
+.hover-handles-node .react-flow__handle.connectingfrom:not(.handle-ghost) {
+  opacity: 1 !important;
+}
+
+.react-flow__handle.handle-ghost {
+  opacity: 0 !important;
+  pointer-events: none !important;
 }
 
 .react-flow__handle-connecting {

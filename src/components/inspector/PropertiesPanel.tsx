@@ -44,8 +44,15 @@ import {
   TitleBlockNodeData,
   TitleBlockField,
   FlowsheetLayer,
+  MassBalanceState,
+  StageSectionNodeData,
 } from '../../types/equipment';
 import { STREAM_TYPES, EQUIPMENT_CATALOG } from '../../data/equipmentCatalog';
+import {
+  BALANCE_CAJETIN_VARIABLES,
+  buildLinkedCajetinData,
+  SolvedMassBalance,
+} from '../../utils/massBalanceSolver';
 
 interface PropertiesPanelProps {
   selectedNodes: Node[];
@@ -64,6 +71,8 @@ interface PropertiesPanelProps {
   onBringForward?: (nodeId: string) => void;
   onSendBackward?: (nodeId: string) => void;
   layers?: FlowsheetLayer[];
+  solvedBalance?: SolvedMassBalance;
+  balanceState?: MassBalanceState;
 }
 
 const PRESET_COLORS = [
@@ -90,6 +99,8 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
   onBringForward,
   onSendBackward,
   layers = [],
+  solvedBalance,
+  balanceState,
 }) => {
   const [newComment, setNewComment] = useState('');
   const [newSpecKey, setNewSpecKey] = useState('');
@@ -1041,6 +1052,199 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
             </ul>
           </div>
 
+          {/* Link Cajetín Live to Mass / Water / Reagents / Electrical Balance */}
+          {solvedBalance && balanceState && (
+            <div className="space-y-2.5 border-t border-slate-100 pt-3 bg-cyan-50/50 -mx-4 px-4 py-3 border-b border-cyan-100">
+              <div className="flex items-center justify-between">
+                <label className="font-bold text-cyan-950 text-[11px] flex items-center gap-1.5">
+                  <TableIcon size={13} className="text-cyan-700" />
+                  <span>Vincular Variables del Balance</span>
+                </label>
+                {tblData.linkedStreamId && (
+                  <span className="text-[9px] font-bold bg-emerald-600 text-white px-1.5 py-0.5 rounded-full">
+                    EN VIVO
+                  </span>
+                )}
+              </div>
+
+              <div>
+                <span className="text-[10px] text-slate-600 block mb-1">Tipo de Balance</span>
+                <select
+                  value={tblData.linkedBalanceMode || ''}
+                  onChange={(e) => {
+                    const mode = e.target.value as '' | 'mass' | 'water' | 'reagents' | 'electrical';
+                    if (!mode) {
+                      onUpdateNodeData(node.id, {
+                        linkedBalanceMode: undefined,
+                        linkedStreamId: undefined,
+                        linkedVariables: undefined,
+                      });
+                      return;
+                    }
+                    const defaultVars =
+                      mode === 'water'
+                        ? ['waterFlow', 'waterDay', 'solidsPct']
+                        : mode === 'reagents'
+                        ? ['dosageGt', 'kgPerHour', 'kgPerDay']
+                        : mode === 'electrical'
+                        ? ['installedKw', 'operatingKw', 'kwhPerDay']
+                        : ['tms', 'solidsPct', 'waterFlow', 'slurryVolume'];
+
+                    const firstId =
+                      mode === 'reagents'
+                        ? solvedBalance.reagentLines[0]?.edgeId
+                        : mode === 'electrical'
+                        ? solvedBalance.electricalItems[0]?.nodeId
+                        : solvedBalance.streams[0]?.edgeId;
+
+                    if (firstId) {
+                      const built = buildLinkedCajetinData(solvedBalance, balanceState, mode, firstId, defaultVars);
+                      if (built) {
+                        onUpdateNodeData(node.id, {
+                          linkedBalanceMode: mode,
+                          linkedStreamId: firstId,
+                          linkedVariables: defaultVars,
+                          ...built,
+                          width: 175,
+                          height: 24 + built.rows * 21,
+                          headerBg:
+                            mode === 'water'
+                              ? '#0284C7'
+                              : mode === 'reagents'
+                              ? '#7C3AED'
+                              : mode === 'electrical'
+                              ? '#D97706'
+                              : '#1E40AF',
+                        });
+                        return;
+                      }
+                    }
+                    onUpdateNodeData(node.id, {
+                      linkedBalanceMode: mode,
+                      linkedVariables: defaultVars,
+                    });
+                  }}
+                  className="w-full bg-white border border-cyan-300 rounded px-2 py-1.5 text-xs font-semibold text-slate-800 outline-none focus:border-blue-500"
+                >
+                  <option value="">Manual (Celdas libres)</option>
+                  <option value="mass">Balance de Masa y Pulpa</option>
+                  <option value="water">Balance de Agua</option>
+                  <option value="reagents">Balance de Reactivos</option>
+                  <option value="electrical">Balance Eléctrico (kW)</option>
+                </select>
+              </div>
+
+              {tblData.linkedBalanceMode && (() => {
+                const mode = tblData.linkedBalanceMode;
+                const options =
+                  mode === 'reagents'
+                    ? solvedBalance.reagentLines.map((r) => ({
+                        id: r.edgeId,
+                        label: `${r.reagentName} → ${r.targetTag}`,
+                      }))
+                    : mode === 'electrical'
+                    ? solvedBalance.electricalItems.map((e) => ({
+                        id: e.nodeId,
+                        label: `${e.tag} · ${e.name}`,
+                      }))
+                    : solvedBalance.streams.map((s) => ({
+                        id: s.edgeId,
+                        label: `${s.code}: ${s.label}`,
+                      }));
+
+                const currentVars = tblData.linkedVariables || [];
+                const availableVars = BALANCE_CAJETIN_VARIABLES[mode];
+
+                const applyLink = (nextTargetId: string, nextVars: string[]) => {
+                  const built = buildLinkedCajetinData(
+                    solvedBalance,
+                    balanceState,
+                    mode,
+                    nextTargetId,
+                    nextVars
+                  );
+                  if (built) {
+                    onUpdateNodeData(node.id, {
+                      linkedStreamId: nextTargetId,
+                      linkedVariables: nextVars,
+                      ...built,
+                      width: Math.max(tblData.width || 175, 175),
+                      height: 24 + built.rows * 21,
+                    });
+                  } else {
+                    onUpdateNodeData(node.id, {
+                      linkedStreamId: nextTargetId,
+                      linkedVariables: nextVars,
+                    });
+                  }
+                };
+
+                return (
+                  <div className="space-y-2">
+                    <div>
+                      <span className="text-[10px] text-slate-600 block mb-1">
+                        {mode === 'electrical'
+                          ? 'Equipo a mostrar'
+                          : mode === 'reagents'
+                          ? 'Adición de Reactivo'
+                          : 'Corriente del Flowsheet'}
+                      </span>
+                      <select
+                        value={tblData.linkedStreamId || ''}
+                        onChange={(e) => applyLink(e.target.value, currentVars)}
+                        className="w-full bg-white border border-slate-300 rounded px-2 py-1 text-xs font-medium text-slate-800 outline-none focus:border-blue-500"
+                      >
+                        <option value="">-- Seleccionar --</option>
+                        {options.map((opt) => (
+                          <option key={opt.id} value={opt.id}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div>
+                      <span className="text-[10px] text-slate-600 font-semibold block mb-1">
+                        Variables a mostrar en este cajetín:
+                      </span>
+                      <div className="grid grid-cols-1 gap-1 max-h-40 overflow-y-auto bg-white p-2 rounded border border-cyan-200">
+                        {availableVars.map((v) => {
+                          const checked = currentVars.includes(v.id);
+                          return (
+                            <label
+                              key={v.id}
+                              className="flex items-center justify-between text-[11px] text-slate-700 hover:bg-slate-50 px-1 py-0.5 rounded cursor-pointer"
+                            >
+                              <span className="flex items-center gap-1.5">
+                                <input
+                                  type="checkbox"
+                                  checked={checked}
+                                  onChange={() => {
+                                    const nextVars = checked
+                                      ? currentVars.filter((x) => x !== v.id)
+                                      : [...currentVars, v.id];
+                                    if (nextVars.length === 0) return;
+                                    applyLink(tblData.linkedStreamId || options[0]?.id || '', nextVars);
+                                  }}
+                                  className="accent-blue-600 rounded"
+                                />
+                                <span className="font-medium">{v.label}</span>
+                              </span>
+                              <span className="text-[10px] font-mono text-slate-400">{v.unit}</span>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })()}
+            </div>
+          )}
+
+          {/* Layer Assignment & Z-Order */}
+          {renderLayerOrderSection(node.id)}
+
           {/* Actions */}
           <div className="pt-3 border-t border-slate-100 flex gap-2">
             <button
@@ -1416,6 +1620,89 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
               className="flex-1 bg-red-50 hover:bg-red-100 text-red-600 py-1.5 px-3 rounded flex items-center justify-center gap-1.5 font-medium border border-red-200"
             >
               <Trash2 size={13} /> Eliminar
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // 5b. Stage Section Frame Selected (Hoja / Etapa de Proceso)
+  if (selectedNodes.length === 1 && selectedNodes[0].type === 'stage') {
+    const node = selectedNodes[0];
+    const stData = (node.data as unknown as StageSectionNodeData) || {
+      stageCode: 'ÁREA 1000',
+      title: 'ETAPA DE PROCESO',
+      accentColor: '#1E40AF',
+      width: 920,
+      height: 660,
+    };
+
+    return (
+      <div className="w-80 bg-white border-l border-slate-200 flex flex-col h-full select-none overflow-y-auto">
+        <div className="p-3 border-b border-slate-200 bg-slate-900 text-white flex items-center justify-between">
+          <h3 className="text-xs font-bold uppercase tracking-wider flex items-center gap-1.5">
+            <Layers size={14} className="text-blue-400" />
+            Etapa / Hoja de Proceso
+          </h3>
+          <span className="text-[10px] font-mono bg-blue-600 px-1.5 py-0.5 rounded font-bold">
+            {stData.stageCode}
+          </span>
+        </div>
+
+        <div className="p-4 space-y-4 text-xs">
+          <div>
+            <label className="text-slate-500 text-[11px] block mb-1">Código de Área</label>
+            <input
+              type="text"
+              value={stData.stageCode || ''}
+              onChange={(e) => onUpdateNodeData(node.id, { stageCode: e.target.value })}
+              placeholder="Ej. ÁREA 2000"
+              className="w-full bg-white border border-slate-300 rounded px-2.5 py-1.5 font-mono font-bold text-slate-900 outline-none focus:border-blue-500"
+            />
+          </div>
+          <div>
+            <label className="text-slate-500 text-[11px] block mb-1">Nombre de la Etapa</label>
+            <input
+              type="text"
+              value={stData.title || ''}
+              onChange={(e) => onUpdateNodeData(node.id, { title: e.target.value })}
+              placeholder="Ej. MOLIENDA Y CLASIFICACIÓN"
+              className="w-full bg-white border border-slate-300 rounded px-2.5 py-1.5 font-bold text-slate-900 outline-none focus:border-blue-500"
+            />
+          </div>
+          <div>
+            <label className="text-slate-500 text-[11px] block mb-1">Subtítulo / Descripción</label>
+            <input
+              type="text"
+              value={stData.subtitle || ''}
+              onChange={(e) => onUpdateNodeData(node.id, { subtitle: e.target.value })}
+              placeholder="Ej. Etapa Húmeda / Circuito Cerrado"
+              className="w-full bg-white border border-slate-300 rounded px-2.5 py-1.5 text-slate-700 outline-none focus:border-blue-500"
+            />
+          </div>
+          <div>
+            <label className="text-slate-500 text-[11px] block mb-1.5">Color del Marco Punteado</label>
+            <div className="flex flex-wrap gap-1.5">
+              {['#1E40AF', '#0891B2', '#059669', '#D97706', '#7C3AED', '#DC2626', '#334155'].map((c) => (
+                <button
+                  key={c}
+                  onClick={() => onUpdateNodeData(node.id, { accentColor: c })}
+                  style={{ backgroundColor: c }}
+                  className={`w-6 h-6 rounded border cursor-pointer ${
+                    stData.accentColor === c ? 'ring-2 ring-slate-900 scale-110' : 'border-slate-300'
+                  }`}
+                />
+              ))}
+            </div>
+          </div>
+
+          <div className="pt-3 border-t border-slate-100">
+            <button
+              onClick={onDeleteSelected}
+              className="w-full bg-red-50 hover:bg-red-100 text-red-600 py-1.5 px-3 rounded flex items-center justify-center gap-1.5 font-medium border border-red-200 cursor-pointer"
+            >
+              <Trash2 size={13} /> Eliminar Marco de Etapa
             </button>
           </div>
         </div>

@@ -101,7 +101,7 @@ export const TableNode: React.FC<NodeProps> = memo(({ id, data, selected }) => {
     <>
       {/* COMPACT CANVAS DISPLAY VIEW */}
       <div
-        className={`relative group select-none bg-white rounded-xs shadow-xs border border-slate-700 flex flex-col overflow-hidden text-xs ${
+        className={`hover-handles-node relative group select-none bg-white rounded-xs shadow-xs border border-slate-700 flex flex-col overflow-hidden text-xs ${
           selected ? 'ring-2 ring-blue-500 shadow-md' : ''
         }`}
         style={{
