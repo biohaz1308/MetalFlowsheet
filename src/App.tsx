@@ -83,6 +83,18 @@ import {
   ProjectData,
 } from './utils/exportUtils';
 import { saveCurrentProject, loadCurrentProject, saveProjectToLibrary } from './utils/storageUtils';
+import {
+  SheetFormatId,
+  SheetOrientation,
+  DEFAULT_SHEET_FORMAT,
+  DEFAULT_SHEET_ORIENTATION,
+  SHEET_GAP_PX,
+  DEFAULT_TITLEBLOCK_W,
+  DEFAULT_TITLEBLOCK_H,
+  getSheetDimensions,
+  getTitleBlockCornerPosition,
+  buildDefaultSheetNodes,
+} from './utils/sheetFormats';
 
 const nodeTypes = {
   equipment: EquipmentNode,
@@ -126,50 +138,124 @@ function FlowsheetEditor() {
   const reactFlowWrapper = useRef<HTMLDivElement>(null);
   const { screenToFlowPosition, fitView, zoomIn, zoomOut } = useReactFlow();
 
-  // Load initial project from storage or default to User Reference Template
+  // Load initial project from storage or default to a clean framed engineering sheet + bottom-right TitleBlock
   const initialProject = useMemo(() => {
     const saved = loadCurrentProject();
     if (saved && saved.nodes?.length > 0) {
+      const savedFormat: SheetFormatId =
+        (saved.pageSettings?.pageSize as SheetFormatId) || DEFAULT_SHEET_FORMAT;
+      const savedOrient: SheetOrientation =
+        (saved.pageSettings?.orientation as SheetOrientation) || DEFAULT_SHEET_ORIENTATION;
+      const dims = getSheetDimensions(savedFormat, savedOrient);
+
       // Migrate any old grey fills to crisp white
-      const cleanedNodes = saved.nodes.map((n) => ({
+      let cleanedNodes = saved.nodes.map((n) => ({
         ...n,
         data: {
           ...(n.data as any),
           fillColor: (n.data as any)?.fillColor === '#F8FAFC' ? '#FFFFFF' : (n.data as any)?.fillColor || '#FFFFFF',
         },
       }));
+
+      const hasStageSheet = cleanedNodes.some((n) => n.type === 'stage');
       const hasTitleBlock = cleanedNodes.some((n) => n.type === 'titleblock');
+      const hasProcessContent = cleanedNodes.some(
+        (n) => n.type !== 'titleblock' && n.type !== 'stage'
+      );
+
+      if (!hasStageSheet) {
+        // Always ensure a framed engineering sheet exists around the workspace
+        let sheetX = 40;
+        let sheetY = 40;
+        let sheetW = dims.width;
+        let sheetH = dims.height;
+
+        if (hasProcessContent) {
+          const contentNodes = cleanedNodes.filter(
+            (n) => n.type !== 'titleblock' && n.type !== 'stage'
+          );
+          const xs = contentNodes.map((n) => n.position.x);
+          const ys = contentNodes.map((n) => n.position.y);
+          sheetX = Math.round(Math.min(...xs) - 80);
+          sheetY = Math.round(Math.min(...ys) - 80);
+          sheetW = Math.max(dims.width, Math.round(Math.max(...xs) + 360 - sheetX));
+          sheetH = Math.max(dims.height, Math.round(Math.max(...ys) + 260 - sheetY));
+        }
+
+        const sheetNode: Node = {
+          id: `stage_${Date.now()}_sheet1`,
+          type: 'stage',
+          zIndex: -10,
+          position: { x: sheetX, y: sheetY },
+          data: {
+            stageCode: 'ÁREA 1000',
+            title: 'ETAPA 1: PROCESO PRINCIPAL',
+            subtitle: 'Doble clic para renombrar (ej. Chancado)',
+            accentColor: '#1E40AF',
+            width: sheetW,
+            height: sheetH,
+            sheetFormatLabel: dims.badge,
+          },
+        };
+
+        // If the project was empty except for a floating titleblock, snap it cleanly to bottom-right!
+        if (!hasProcessContent && hasTitleBlock) {
+          cleanedNodes = cleanedNodes.map((n) => {
+            if (n.type !== 'titleblock') return n;
+            const tbW = (n.data as any)?.width || DEFAULT_TITLEBLOCK_W;
+            const tbH = (n.data as any)?.height || DEFAULT_TITLEBLOCK_H;
+            return {
+              ...n,
+              position: getTitleBlockCornerPosition({ x: sheetX, y: sheetY }, sheetW, sheetH, tbW, tbH),
+            };
+          });
+        }
+
+        cleanedNodes = [sheetNode, ...cleanedNodes];
+      }
+
+      if (!hasTitleBlock) {
+        const firstStage = cleanedNodes.find((n) => n.type === 'stage');
+        const tbPos = firstStage
+          ? getTitleBlockCornerPosition(
+              firstStage.position,
+              (firstStage.data as any)?.width || dims.width,
+              (firstStage.data as any)?.height || dims.height
+            )
+          : getTitleBlockCornerPosition({ x: 40, y: 40 }, dims.width, dims.height);
+        cleanedNodes = [
+          ...cleanedNodes,
+          {
+            ...defaultTitleBlockNode,
+            position: tbPos,
+            data: {
+              ...defaultTitleBlockNode.data,
+              projectName: saved.projectName || 'Nuevo Flowsheet de Planta',
+            },
+          },
+        ];
+      }
+
       return {
         ...saved,
-        nodes: hasTitleBlock ? cleanedNodes : [...cleanedNodes, defaultTitleBlockNode],
+        nodes: cleanedNodes,
+        pageSettings: { pageSize: savedFormat, orientation: savedOrient },
       };
     }
-    // Default to a clean blank canvas with engineering TitleBlock
+
+    // Default first-visit canvas: crisp dashed A3 Horizontal engineering sheet + TitleBlock in bottom-right corner
     return {
       projectName: 'Nuevo Flowsheet de Planta',
-      nodes: [
-        {
-          id: `titleblock_${Date.now()}`,
-          type: 'titleblock',
-          position: { x: 500, y: 350 },
-          data: {
-            plantTitle: 'PLANTA CONCENTRADORA MINERA',
-            companyLogoText: 'METALFLOW',
-            projectName: 'Nuevo Flowsheet de Planta',
-            drawingType: 'FLOWSHEET PFD',
-            scale: 'S/E (ESQUEMÁTICO)',
-            drawingNumber: 'DWG-MET-001',
-            revision: 'Rev 0',
-            date: new Date().toLocaleDateString('es-ES'),
-            designedBy: 'Ing. Metalurgista',
-            approvedBy: 'Superintendencia Planta',
-            customFields: [{ id: 'f1', label: 'ÁREA', value: '3100 - Planta' }],
-            width: 340,
-            height: 180,
-          },
-        },
-      ],
+      nodes: buildDefaultSheetNodes(
+        DEFAULT_SHEET_FORMAT,
+        DEFAULT_SHEET_ORIENTATION,
+        'Nuevo Flowsheet de Planta'
+      ),
       edges: [],
+      pageSettings: {
+        pageSize: DEFAULT_SHEET_FORMAT,
+        orientation: DEFAULT_SHEET_ORIENTATION,
+      },
     };
   }, []);
 
@@ -320,9 +406,13 @@ function FlowsheetEditor() {
     targetNodeId?: string | null;
   }>({ isOpen: false });
 
-  // Page layout
-  const [pageSize, setPageSize] = useState<'A4' | 'A3' | 'Letter' | '16:9'>('16:9');
-  const [orientation, setOrientation] = useState<'landscape' | 'portrait'>('landscape');
+  // Page layout (default A3 Horizontal engineering sheet, persisted per project)
+  const [pageSize, setPageSize] = useState<SheetFormatId>(
+    ((initialProject as any)?.pageSettings?.pageSize as SheetFormatId) || DEFAULT_SHEET_FORMAT
+  );
+  const [orientation, setOrientation] = useState<SheetOrientation>(
+    ((initialProject as any)?.pageSettings?.orientation as SheetOrientation) || DEFAULT_SHEET_ORIENTATION
+  );
   const [showTitleBlock, setShowTitleBlock] = useState<boolean>(true);
   const [plantTitle, setPlantTitle] = useState<string>('PLANTA CONCENTRADORA MINERA');
   const [drawingNumber, setDrawingNumber] = useState<string>('DWG-MET-001');
@@ -1803,7 +1893,129 @@ function FlowsheetEditor() {
     [screenToFlowPosition, nodes]
   );
 
-  // Add Multi-Stage Dashed Sheet / Section Frame to the Right or Left
+  // Resize all working sheets & snap TitleBlock cleanly to bottom-right when user switches sheet format or orientation
+  const handleChangeSheetLayout = useCallback(
+    (nextSize: SheetFormatId, nextOrientation: SheetOrientation) => {
+      takeSnapshot();
+      setPageSize(nextSize);
+      setOrientation(nextOrientation);
+      setShowStages(true);
+
+      const dims = getSheetDimensions(nextSize, nextOrientation);
+
+      setNodes((nds) => {
+        const existingStages = nds
+          .filter((n) => n.type === 'stage')
+          .sort((a, b) => a.position.x - b.position.x);
+
+        let updatedNodes = [...nds];
+        let anchorStagePos = { x: 40, y: 40 };
+
+        if (existingStages.length === 0) {
+          const contentNodes = nds.filter(
+            (n) => n.type !== 'titleblock' && n.type !== 'stage'
+          );
+          if (contentNodes.length > 0) {
+            const minX = Math.min(...contentNodes.map((n) => n.position.x));
+            const minY = Math.min(...contentNodes.map((n) => n.position.y));
+            anchorStagePos = { x: Math.round(minX - 80), y: Math.round(minY - 80) };
+          }
+          const newSheet: Node = {
+            id: `stage_${Date.now()}_sheet1`,
+            type: 'stage',
+            zIndex: -10,
+            position: anchorStagePos,
+            data: {
+              stageCode: 'ÁREA 1000',
+              title: 'ETAPA 1: PROCESO PRINCIPAL',
+              subtitle: 'Doble clic para renombrar (ej. Chancado)',
+              accentColor: '#1E40AF',
+              width: dims.width,
+              height: dims.height,
+              sheetFormatLabel: dims.badge,
+            },
+          };
+          updatedNodes = [newSheet, ...updatedNodes];
+        } else {
+          // Keep leftmost sheet's top-left anchor and lay out all sheets side-by-side in the new paper format
+          const originX = existingStages[0].position.x;
+          const originY = existingStages[0].position.y;
+          const stagePosMap = new Map<string, { x: number; y: number }>();
+          existingStages.forEach((st, idx) => {
+            const px = Math.round(originX + idx * (dims.width + SHEET_GAP_PX));
+            stagePosMap.set(st.id, { x: px, y: Math.round(originY) });
+          });
+
+          const lastStage = existingStages[existingStages.length - 1];
+          anchorStagePos = stagePosMap.get(lastStage.id) || { x: originX, y: originY };
+
+          updatedNodes = updatedNodes.map((n) => {
+            if (n.type !== 'stage') return n;
+            const nextPos = stagePosMap.get(n.id) || n.position;
+            return {
+              ...n,
+              position: nextPos,
+              data: {
+                ...(n.data as any),
+                width: dims.width,
+                height: dims.height,
+                sheetFormatLabel: dims.badge,
+              },
+            };
+          });
+        }
+
+        // Snap TitleBlock(s) cleanly into the bottom-right corner of the primary/rightmost sheet
+        updatedNodes = updatedNodes.map((n) => {
+          if (n.type !== 'titleblock') return n;
+          const tbData = (n.data || {}) as any;
+          const tbW = tbData.width || DEFAULT_TITLEBLOCK_W;
+          const tbH = tbData.height || DEFAULT_TITLEBLOCK_H;
+          const tbPos = getTitleBlockCornerPosition(
+            anchorStagePos,
+            dims.width,
+            dims.height,
+            tbW,
+            tbH
+          );
+          const existingCustom = Array.isArray(tbData.customFields) ? tbData.customFields : [];
+          const hasFormatField = existingCustom.some(
+            (f: any) => String(f.label || '').toUpperCase() === 'FORMATO'
+          );
+          const nextCustom = hasFormatField
+            ? existingCustom.map((f: any) =>
+                String(f.label || '').toUpperCase() === 'FORMATO'
+                  ? {
+                      ...f,
+                      value: `${dims.spec.shortLabel} (${
+                        nextOrientation === 'portrait' ? 'Vert.' : 'Horiz.'
+                      })`,
+                    }
+                  : f
+              )
+            : existingCustom;
+
+          return {
+            ...n,
+            position: tbPos,
+            data: {
+              ...tbData,
+              customFields: nextCustom,
+            },
+          };
+        });
+
+        return updatedNodes;
+      });
+
+      setSaveToast(`Formato de hoja: ${dims.badge}`);
+      setTimeout(() => setSaveToast(null), 2600);
+      setTimeout(() => fitView({ padding: 0.08, duration: 350 }), 70);
+    },
+    [takeSnapshot, setNodes, fitView]
+  );
+
+  // Add Multi-Stage Dashed Sheet / Section Frame to the Right or Left (always matching active paper format!)
   const handleAddStage = useCallback(
     (
       direction: 'right' | 'left',
@@ -1812,9 +2024,10 @@ function FlowsheetEditor() {
     ) => {
       takeSnapshot();
       setShowStages(true);
-      const STAGE_W = 920;
-      const STAGE_H = 660;
-      const GAP = 24;
+      const dims = getSheetDimensions(pageSize, orientation);
+      const STAGE_W = dims.width;
+      const STAGE_H = dims.height;
+      const GAP = SHEET_GAP_PX;
       const stagePalette = ['#1E40AF', '#0891B2', '#059669', '#D97706', '#7C3AED', '#92400E'];
 
       const existingStages = nodes.filter((n) => n.type === 'stage');
@@ -1831,7 +2044,7 @@ function FlowsheetEditor() {
       // If no stage frames exist yet, wrap the current flowsheet area as Stage 1 AND create Stage 2 next to it!
       if (existingStages.length === 0) {
         const contentNodes = nodes.filter((n) => n.type !== 'titleblock' && n.type !== 'stage');
-        let baseX = 80;
+        let baseX = 40;
         let baseY = 40;
         let baseW = STAGE_W;
         let baseH = STAGE_H;
@@ -1839,18 +2052,14 @@ function FlowsheetEditor() {
         if (contentNodes.length > 0) {
           const xs = contentNodes.map((n) => n.position.x);
           const ys = contentNodes.map((n) => n.position.y);
-          const minX = Math.min(...xs) - 90;
+          const minX = Math.min(...xs) - 80;
           const maxX = Math.max(...xs) + 240;
-          const minY = Math.min(...ys) - 90;
+          const minY = Math.min(...ys) - 80;
           const maxY = Math.max(...ys) + 200;
           baseX = Math.round(minX);
           baseY = Math.round(minY);
           baseW = Math.max(STAGE_W, Math.round(maxX - minX));
           baseH = Math.max(STAGE_H, Math.round(maxY - minY));
-        } else {
-          const center = getViewportCenterPosition(STAGE_W, STAGE_H);
-          baseX = center.x;
-          baseY = center.y;
         }
 
         const stage1: Node = {
@@ -1865,6 +2074,7 @@ function FlowsheetEditor() {
             accentColor: '#92400E',
             width: baseW,
             height: baseH,
+            sheetFormatLabel: dims.badge,
           },
         };
 
@@ -1882,13 +2092,14 @@ function FlowsheetEditor() {
             accentColor: secondMeta.color,
             width: STAGE_W,
             height: baseH,
+            sheetFormatLabel: dims.badge,
           },
         };
 
         setNodes((nds) => [stage1, stage2, ...nds]);
-        setSaveToast(`Etapa "${secondMeta.title}" agregada a la ${direction === 'right' ? 'derecha' : 'izquierda'}`);
+        setSaveToast(`Nueva hoja ${dims.spec.shortLabel} "${secondMeta.title}" agregada a la ${direction === 'right' ? 'derecha' : 'izquierda'}`);
         setTimeout(() => setSaveToast(null), 3200);
-        setTimeout(() => fitView({ padding: 0.12, duration: 400 }), 80);
+        setTimeout(() => fitView({ padding: 0.1, duration: 400 }), 80);
         return;
       }
 
@@ -1921,7 +2132,7 @@ function FlowsheetEditor() {
         defaultStageNames[(nextIndex - 1) % defaultStageNames.length] || {
           code: `ÁREA ${nextIndex}000`,
           title: `ETAPA ${nextIndex}`,
-          subtitle: 'Nueva Sección',
+          subtitle: 'Nueva Hoja',
           color: stagePalette[(nextIndex - 1) % stagePalette.length],
         };
 
@@ -1937,15 +2148,16 @@ function FlowsheetEditor() {
           accentColor: meta.color,
           width: STAGE_W,
           height: refH,
+          sheetFormatLabel: dims.badge,
         },
       };
 
       setNodes((nds) => [newStage, ...nds]);
-      setSaveToast(`Hoja "${meta.title}" agregada a la ${direction === 'right' ? 'derecha' : 'izquierda'}`);
+      setSaveToast(`Nueva hoja ${dims.spec.shortLabel} "${meta.title}" agregada a la ${direction === 'right' ? 'derecha' : 'izquierda'}`);
       setTimeout(() => setSaveToast(null), 3000);
-      setTimeout(() => fitView({ padding: 0.12, duration: 400 }), 80);
+      setTimeout(() => fitView({ padding: 0.1, duration: 400 }), 80);
     },
-    [nodes, setNodes, takeSnapshot, getViewportCenterPosition, fitView]
+    [nodes, setNodes, takeSnapshot, fitView, pageSize, orientation]
   );
 
   // Listen for stage node quick buttons (+ Izq / + Der / Delete)
@@ -1969,28 +2181,47 @@ function FlowsheetEditor() {
     };
   }, [handleAddStage, takeSnapshot, setNodes]);
 
-  // Add Title Block directly by click (placed right in current viewport center!)
+  // Add Title Block directly by click (snapped cleanly to bottom-right corner of the active sheet!)
   const handleAddTitleBlock = () => {
     takeSnapshot();
-    const pos = getViewportCenterPosition(340, 180);
+    const existingStages = nodes
+      .filter((n) => n.type === 'stage')
+      .sort((a, b) => a.position.x - b.position.x);
+    const dims = getSheetDimensions(pageSize, orientation);
+    const targetSheet = existingStages[existingStages.length - 1];
+    const pos = targetSheet
+      ? getTitleBlockCornerPosition(
+          targetSheet.position,
+          (targetSheet.data as any)?.width || dims.width,
+          (targetSheet.data as any)?.height || dims.height,
+          DEFAULT_TITLEBLOCK_W,
+          DEFAULT_TITLEBLOCK_H
+        )
+      : getViewportCenterPosition(DEFAULT_TITLEBLOCK_W, DEFAULT_TITLEBLOCK_H);
     const newTitleBlockNode: Node = {
       id: `titleblock_${Date.now()}`,
       type: 'titleblock',
       position: pos,
       data: {
-        plantTitle: 'PLANTA CONCENTRADORA MINERA',
+        plantTitle: plantTitle || 'PLANTA CONCENTRADORA MINERA',
         companyLogoText: 'METALFLOW',
         projectName: projectName || 'Flowsheet de Operación',
         drawingType: 'FLOWSHEET PFD',
         scale: 'S/E (ESQUEMÁTICO)',
-        drawingNumber: 'DWG-MET-001',
-        revision: 'Rev B',
-        date: new Date().toLocaleDateString(),
+        drawingNumber: drawingNumber || 'DWG-MET-001',
+        revision: revision || 'Rev B',
+        date: new Date().toLocaleDateString('es-ES'),
         designedBy: 'Ing. Metalurgista',
         approvedBy: 'Superintendencia Planta',
-        customFields: [],
-        width: 340,
-        height: 180,
+        customFields: [
+          {
+            id: 'f1',
+            label: 'FORMATO',
+            value: `${dims.spec.shortLabel} (${orientation === 'portrait' ? 'Vert.' : 'Horiz.'})`,
+          },
+        ],
+        width: DEFAULT_TITLEBLOCK_W,
+        height: DEFAULT_TITLEBLOCK_H,
       },
     };
     setNodes((nds) => nds.concat(newTitleBlockNode));
@@ -2618,33 +2849,21 @@ function FlowsheetEditor() {
     setTimeout(() => fitView({ padding: 0.15, duration: 400 }), 50);
   };
 
-  // New Blank Flowsheet
+  // New Blank Flowsheet (always starts with framed dashed engineering sheet + TitleBlock in bottom-right corner!)
   const handleNewFlowsheet = () => {
     takeSnapshot();
-    setProjectName('Nuevo Flowsheet de Planta');
-    setNodes([
-      {
-        id: `titleblock_${Date.now()}`,
-        type: 'titleblock',
-        position: { x: 500, y: 350 },
-        data: {
-          plantTitle: 'PLANTA CONCENTRADORA MINERA',
-          companyLogoText: 'METALFLOW',
-          projectName: 'Nuevo Flowsheet de Planta',
-          drawingType: 'FLOWSHEET PFD',
-          scale: 'S/E (ESQUEMÁTICO)',
-          drawingNumber: 'DWG-MET-001',
-          revision: 'Rev 0',
-          date: new Date().toLocaleDateString(),
-          designedBy: 'Ing. Metalurgista',
-          approvedBy: 'Superintendencia Planta',
-          customFields: [],
-          width: 340,
-          height: 180,
-        },
-      },
-    ]);
+    const newName = 'Nuevo Flowsheet de Planta';
+    setProjectName(newName);
+    setShowStages(true);
+    setNodes(
+      buildDefaultSheetNodes(pageSize, orientation, newName, {
+        plantTitle,
+        drawingNumber: 'DWG-MET-001',
+        revision: 'Rev 0',
+      })
+    );
     setEdges([]);
+    setTimeout(() => fitView({ padding: 0.08, duration: 350 }), 60);
   };
 
   const handleQuickSave = () => {
@@ -2994,6 +3213,10 @@ function FlowsheetEditor() {
           onApplyFormat={handleApplyFormat}
           onApplyFontToAll={handleApplyFontToAll}
           onUpdateTableGeometry={(nodeId, patch) => handleUpdateNodeData(nodeId, patch as any)}
+          pageSize={pageSize}
+          orientation={orientation}
+          onChangePageSize={(nextSize) => handleChangeSheetLayout(nextSize, orientation)}
+          onChangeOrientation={(nextOrient) => handleChangeSheetLayout(pageSize, nextOrient)}
         />
       )}
 
@@ -3372,9 +3595,9 @@ function FlowsheetEditor() {
         isOpen={isPageSettingsOpen}
         onClose={() => setIsPageSettingsOpen(false)}
         pageSize={pageSize}
-        onPageSizeChange={setPageSize}
+        onPageSizeChange={(nextSize) => handleChangeSheetLayout(nextSize, orientation)}
         orientation={orientation}
-        onOrientationChange={setOrientation}
+        onOrientationChange={(nextOrient) => handleChangeSheetLayout(pageSize, nextOrient)}
         showTitleBlock={showTitleBlock}
         onToggleTitleBlock={() => setShowTitleBlock(!showTitleBlock)}
         plantTitle={plantTitle}

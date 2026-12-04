@@ -12,7 +12,15 @@ import {
   Maximize2,
   Type,
   Ban,
+  FileText,
+  RectangleHorizontal,
+  RectangleVertical,
 } from 'lucide-react';
+import {
+  SHEET_FORMATS,
+  SheetFormatId,
+  SheetOrientation,
+} from '../../utils/sheetFormats';
 
 export const FONT_FAMILIES: { label: string; value: string }[] = [
   { label: 'Inter (Predet.)', value: 'Inter, system-ui, sans-serif' },
@@ -220,6 +228,10 @@ interface FormatToolbarProps {
     nodeId: string,
     patch: { width?: number; height?: number; colWidths?: number[] }
   ) => void;
+  pageSize?: SheetFormatId;
+  orientation?: SheetOrientation;
+  onChangePageSize?: (size: SheetFormatId) => void;
+  onChangeOrientation?: (orientation: SheetOrientation) => void;
 }
 
 export const FormatToolbar: React.FC<FormatToolbarProps> = ({
@@ -229,6 +241,10 @@ export const FormatToolbar: React.FC<FormatToolbarProps> = ({
   onApplyFormat,
   onApplyFontToAll,
   onUpdateTableGeometry,
+  pageSize = 'A3',
+  orientation = 'landscape',
+  onChangePageSize,
+  onChangeOrientation,
 }) => {
   const [openMenu, setOpenMenu] = useState<'textColor' | 'bgColor' | null>(null);
   const [menuPos, setMenuPos] = useState<{ top: number; left: number }>({ top: 96, left: 300 });
@@ -598,6 +614,57 @@ export const FormatToolbar: React.FC<FormatToolbarProps> = ({
             >
               <Maximize2 size={10} />
               <span>Auto-ajustar</span>
+            </button>
+          </div>
+        </>
+      )}
+
+      {/* Sheet / Canvas Paper Format & Orientation Selector (right of typography controls!) */}
+      {onChangePageSize && onChangeOrientation && (
+        <>
+          <div className="h-4 w-px bg-slate-300 shrink-0" />
+          <div
+            className="flex items-center gap-1.5 bg-white border border-slate-300 rounded-md px-2 py-0.5 shrink-0"
+            title="Formato de hoja y límite punteado del área de trabajo (al agregar etapas se crean hojas del mismo formato)"
+          >
+            <FileText size={12} className="text-teal-700 shrink-0" />
+            <span className="text-[10px] font-bold text-slate-500 hidden md:inline">Hoja:</span>
+            <select
+              value={pageSize}
+              onChange={(e) => onChangePageSize(e.target.value as SheetFormatId)}
+              className="h-5.5 bg-transparent text-[11px] font-bold text-slate-800 outline-none cursor-pointer pr-1"
+              title="Cambiar tamaño de hoja / lienzo (A4, A3, A2, A1, A0, Carta, Tabloide, 16:9, 4:3)"
+            >
+              {SHEET_FORMATS.map((fmt) => (
+                <option key={fmt.id} value={fmt.id}>
+                  {fmt.label}
+                </option>
+              ))}
+            </select>
+            <div className="h-3.5 w-px bg-slate-200" />
+            <button
+              type="button"
+              onClick={() =>
+                onChangeOrientation(orientation === 'landscape' ? 'portrait' : 'landscape')
+              }
+              className="px-1.5 py-0.5 rounded bg-slate-100 hover:bg-teal-50 text-slate-700 hover:text-teal-800 text-[10px] font-bold flex items-center gap-1 transition-colors cursor-pointer"
+              title={
+                orientation === 'landscape'
+                  ? 'Orientación Horizontal (clic para cambiar a Vertical)'
+                  : 'Orientación Vertical (clic para cambiar a Horizontal)'
+              }
+            >
+              {orientation === 'landscape' ? (
+                <>
+                  <RectangleHorizontal size={12} className="text-teal-700" />
+                  <span className="hidden lg:inline">Horiz.</span>
+                </>
+              ) : (
+                <>
+                  <RectangleVertical size={12} className="text-teal-700" />
+                  <span className="hidden lg:inline">Vert.</span>
+                </>
+              )}
             </button>
           </div>
         </>

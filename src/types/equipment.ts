@@ -114,6 +114,7 @@ export interface StageSectionNodeData {
   width: number;
   height: number;
   layerId?: string;
+  sheetFormatLabel?: string;
   fontFamily?: string;
   fontSize?: number;
   fontBold?: boolean;

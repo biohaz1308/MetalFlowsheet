@@ -1,13 +1,14 @@
 import React from 'react';
-import { X, Settings, Check } from 'lucide-react';
+import { X, Settings } from 'lucide-react';
+import { SHEET_FORMATS, SheetFormatId, SheetOrientation } from '../../utils/sheetFormats';
 
 interface PageSettingsModalProps {
   isOpen: boolean;
   onClose: () => void;
-  pageSize: 'A4' | 'A3' | 'Letter' | '16:9';
-  onPageSizeChange: (size: 'A4' | 'A3' | 'Letter' | '16:9') => void;
-  orientation: 'landscape' | 'portrait';
-  onOrientationChange: (orientation: 'landscape' | 'portrait') => void;
+  pageSize: SheetFormatId;
+  onPageSizeChange: (size: SheetFormatId) => void;
+  orientation: SheetOrientation;
+  onOrientationChange: (orientation: SheetOrientation) => void;
   showTitleBlock: boolean;
   onToggleTitleBlock: () => void;
   plantTitle: string;
@@ -60,24 +61,20 @@ export const PageSettingsModal: React.FC<PageSettingsModalProps> = ({
             <label className="font-semibold text-slate-700 block mb-1.5">
               Tamaño de Lámina / Plano
             </label>
-            <div className="grid grid-cols-2 gap-2">
-              {[
-                { id: '16:9', name: '16:9 Presentación (PPTX/Pantalla)', desc: 'Recomendado' },
-                { id: 'A3', name: 'A3 Ingeniería (420 x 297 mm)', desc: 'Estándar PFD' },
-                { id: 'A4', name: 'A4 Informe (297 x 210 mm)', desc: 'Reportes técnicos' },
-                { id: 'Letter', name: 'Carta / Tabloide (ANSI B)', desc: 'Americana' },
-              ].map((p) => (
+            <div className="grid grid-cols-3 gap-1.5 max-h-48 overflow-y-auto pr-0.5">
+              {SHEET_FORMATS.map((p) => (
                 <button
                   key={p.id}
-                  onClick={() => onPageSizeChange(p.id as any)}
-                  className={`p-2 rounded-lg border text-left transition-all ${
+                  onClick={() => onPageSizeChange(p.id)}
+                  className={`p-2 rounded-lg border text-left transition-all cursor-pointer ${
                     pageSize === p.id
-                      ? 'border-blue-600 bg-blue-50/60 ring-1 ring-blue-500'
+                      ? 'border-blue-600 bg-blue-50/70 ring-1 ring-blue-500'
                       : 'border-slate-200 hover:bg-slate-50'
                   }`}
                 >
-                  <div className="font-semibold text-slate-800">{p.name}</div>
-                  <div className="text-[10px] text-slate-400">{p.desc}</div>
+                  <div className="font-bold text-slate-800 text-[11px]">{p.shortLabel}</div>
+                  <div className="text-[9px] text-slate-500 truncate">{p.sizeMm}</div>
+                  <div className="text-[9px] text-slate-400 truncate">{p.description}</div>
                 </button>
               ))}
             </div>

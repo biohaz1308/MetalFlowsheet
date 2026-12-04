@@ -193,12 +193,20 @@ export const StageSectionNode: React.FC<NodeProps> = memo(({ id, data, selected 
         </div>
       </div>
 
-      {/* Subtle corner badge at bottom right */}
+      {/* Subtle corner badge at bottom-left (leaves bottom-right clear for the engineering TitleBlock!) */}
       <div
-        className="absolute bottom-2 right-3 text-[10px] font-mono font-bold uppercase opacity-50 pointer-events-none"
+        className="absolute bottom-2 left-3 text-[10px] font-mono font-bold uppercase opacity-60 pointer-events-none flex items-center gap-2"
         style={{ color: accent }}
       >
-        {stageCode} · {title}
+        <span>{stageCode} · {title}</span>
+        {stageData.sheetFormatLabel && (
+          <span
+            className="px-1.5 py-0.2 rounded border text-[9px] font-bold bg-white/80"
+            style={{ borderColor: `${accent}66`, color: accent }}
+          >
+            {stageData.sheetFormatLabel}
+          </span>
+        )}
       </div>
     </div>
   );

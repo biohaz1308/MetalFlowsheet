@@ -3,6 +3,7 @@ import { jsPDF } from 'jspdf';
 import pptxgen from 'pptxgenjs';
 import { Node, Edge } from '@xyflow/react';
 import { EquipmentNodeData, ProcessEdgeData, FlowsheetLayer, MassBalanceState } from '../types/equipment';
+import { SheetFormatId, SheetOrientation } from './sheetFormats';
 
 export interface ProjectData {
   version: string;
@@ -13,8 +14,8 @@ export interface ProjectData {
   layers?: FlowsheetLayer[];
   massBalance?: MassBalanceState;
   pageSettings?: {
-    pageSize: 'A4' | 'A3' | 'Letter' | '16:9';
-    orientation: 'landscape' | 'portrait';
+    pageSize: SheetFormatId;
+    orientation: SheetOrientation;
   };
 }
 
